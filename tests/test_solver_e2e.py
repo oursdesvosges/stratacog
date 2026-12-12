@@ -79,6 +79,14 @@ def test_cli_validate_init_solve_explain(tmp_path: Path) -> None:
     assert (tmp_path / "run_custom" / "report.md").is_file()
 
 
+@pytest.mark.parametrize("tpl", ["generic", "optimization", "safety", "emergence"])
+def test_all_starter_templates_solve(tmp_path: Path, tpl: str) -> None:
+    starter = tmp_path / f"starter_{tpl}.yaml"
+    assert cli_main(["init", str(starter), "--template", tpl]) == 0
+    assert cli_main(["validate", str(starter)]) == 0
+    assert cli_main(["solve", str(starter), "--output-dir", str(tmp_path / f"run_{tpl}")]) == 0
+
+
 def test_strict_independence_from_parent_workspace() -> None:
     forbidden = ("quadstage", "unified_proto", "stellarator_cdr", "anella_server")
     src_dir = PACKAGE_ROOT / "stratacog"

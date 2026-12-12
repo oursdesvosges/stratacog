@@ -872,9 +872,9 @@ def render_starter_config(template: str = "generic", fmt: str = "yaml") -> str:
             "stage2": {
                 "enabled": True,
                 "coord_mode": "physical",
-                "objective": {"expression": "0.15*(x1 - 2.0)**2 + 0.35*x2**2 - 1.2*cos(1.3*x1)", "direction": "minimize", "scale": 1.0},
+                "objective": {"expression": "0.15*(x1 - 2.0)**2 + 0.35*x2**2 - 1.2*cos(1.3*x1)", "direction": "minimize", "scale": 0.25},
                 "basins": [
-                    {"label": "local_trap", "center": [-2.2, 0.0], "depth": 2.6, "width": 0.55},
+                    {"label": "local_trap", "center": [-2.2, 0.0], "depth": 3.2, "width": 0.55},
                     {"label": "global_target", "center": [2.2, 0.0], "depth": 8.5, "width": 0.55},
                 ],
                 "cliffs": [
