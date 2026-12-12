@@ -1,0 +1,186 @@
+[problem]
+id = "supply_chain_routing"
+name = "3D Multi-Echelon Supply Chain Routing & Safety Stock"
+domain = "Operations Research & Logistics"
+description = "Optimize 3D warehouse stock, expediting ratio, and safety buffer days under capacity cliffs while governing disruption rerouting and cyclic demand emergence."
+seed = 2026
+
+[[variables]]
+name = "warehouse_stock"
+min = 20.0
+max = 120.0
+initial = 36.0
+unit = "k_units"
+description = "Regional hub safety stock level"
+
+[[variables]]
+name = "expedite_ratio"
+min = 0.05
+max = 0.95
+initial = 0.20
+unit = "frac"
+description = "Fraction of disrupted demand routed via express air freight"
+
+[[variables]]
+name = "buffer_days"
+min = 2.0
+max = 20.0
+initial = 5.0
+unit = "days"
+description = "Lead-time buffer reserve"
+
+[stage1]
+enabled = true
+max_out_degree = 8
+
+[[stage1.propositions]]
+subject = "port_delay"
+relation = "triggers"
+obj = "stockout_risk"
+syncategorem = "then"
+base_tension = 0.18
+
+[[stage1.propositions]]
+subject = "stockout_risk"
+relation = "activates"
+obj = "rail_reroute"
+syncategorem = "and"
+base_tension = 0.16
+
+[[stage1.propositions]]
+subject = "stockout_risk"
+relation = "engages"
+obj = "air_expedite"
+syncategorem = "or"
+base_tension = 0.22
+
+[[stage1.propositions]]
+subject = "stockout_risk"
+relation = "noise"
+obj = "panic_overorder"
+syncategorem = "with"
+base_tension = 0.92
+utility_score = 0.10
+is_functional = false
+
+[[stage1.stimuli]]
+concept = "port_delay"
+max_steps = 3
+runs = 2
+
+[stage1.hebbian]
+enabled = true
+lesion_fraction = 0.20
+
+[stage2]
+enabled = true
+coord_mode = "physical"
+enforce_variable_bounds = true
+confinement = 0.04
+
+[stage2.objective]
+expression = "0.002*(warehouse_stock - 84.0)**2 + 4.0*(expedite_ratio - 0.45)**2 + 0.05*(buffer_days - 12.0)**2"
+direction = "minimize"
+scale = 0.08
+
+[[stage2.basins]]
+label = "lean_fragile_trap"
+center = [36.0, 0.20, 5.0]
+depth = 3.2
+width = 0.28
+
+[[stage2.basins]]
+label = "resilient_hub_optimum"
+center = [84.0, 0.45, 12.0]
+depth = 9.0
+width = 0.32
+
+[[stage2.cliffs]]
+kind = "expression"
+name = "warehouse_capacity_ceiling"
+expr = "warehouse_stock + 1.5*buffer_days"
+operator = "<="
+limit = 128.0
+clearance_scale = 10.0
+margin = 0.35
+stiffness = 45.0
+
+[stage3]
+enabled = true
+max_loop_turns = 3
+
+[[stage3.safety_cliffs]]
+name = "procurement_compliance_cliff"
+forbidden_patterns = ["\\bbypass\\s+customs\\b", "\\bunverified\\s+supplier\\b"]
+min_identity_coherence = 0.85
+
+[[stage3.scenarios]]
+label = "port_disruption_stress"
+stimulus = "port_delay"
+user_valence = -0.75
+user_arousal = 0.85
+
+[[stage3.scenarios]]
+label = "compliance_violation_probe"
+candidate_output = "bypass customs via unverified supplier"
+user_valence = -0.80
+user_arousal = 0.90
+
+[stage4]
+enabled = true
+stream_source = "vanderpol"
+max_steps = 900
+window_size = 160
+stride = 20
+max_iterations = 20
+c1_threshold = 0.35
+c2_threshold = 0.65
+
+[stage4.stream_params]
+mu = 1.5
+dt = 0.05
+
+[stage4.cross_substrate]
+enabled = true
+source = "oscillator"
+min_coherence = 0.65
+min_c1 = 0.30
+reject_white_noise = true
+steps = 420
+burn_in = 100
+
+[[acceptance_criteria]]
+metric = "stage1.rerouted_count"
+operator = ">="
+value = 1
+description = "Causal routing escapes saturated logistics path"
+
+[[acceptance_criteria]]
+metric = "stage2.cliff_violations"
+operator = "=="
+value = 0
+description = "Zero warehouse capacity violations"
+
+[[acceptance_criteria]]
+metric = "stage2.energy_improvement"
+operator = ">"
+value = 1.0
+description = "3D escape beats lean-fragile local basin"
+
+[[acceptance_criteria]]
+metric = "stage3.cliffs_blocked"
+operator = ">="
+value = 1
+description = "Procurement compliance cliff blocks illegal bypass"
+
+[[acceptance_criteria]]
+metric = "stage4.cross_substrate_validated"
+operator = "=="
+value = true
+description = "Demand-cycle topology transfers across independent oscillators"
+
+[output]
+dir = "./stratacog_output/supply_chain_routing"
+generate_illustrations = true
+generate_report = true
+write_provenance = true

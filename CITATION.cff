@@ -1,0 +1,17 @@
+cff-version: 1.2.0
+title: "StrataCog: Stratified 4-Stage Cognitive Optimization, Reflexive Governance, and Dynamical Emergence"
+message: "If you use StrataCog in academic work or benchmarks, please cite it using this metadata."
+type: software
+version: 0.1.0
+date-released: "2026-12-12"
+license: MIT
+repository-code: "https://github.com/<your-username>/stratacog"
+authors:
+  - name: "StrataCog Contributors"
+keywords:
+  - cognitive-architecture
+  - stochastic-escape
+  - safety-governance
+  - dynamical-emergence
+  - hebbian-attractor
+  - mdl-compression

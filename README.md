@@ -1,0 +1,143 @@
+# StrataCog
+
+**Stratified 4-Stage Cognitive Optimization, Reflexive Governance & Dynamical Emergence**
+
+[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/downloads/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![CI](https://github.com/<your-username>/stratacog/actions/workflows/ci.yml/badge.svg)](https://github.com/<your-username>/stratacog/actions/workflows/ci.yml)
+
+**StrataCog** is an independent, zero-boilerplate Python framework that solves non-convex constrained optimization, fault-tolerant causal routing, autonomous safety governance, and online regime-transition discovery from a **single declarative YAML, TOML, or JSON configuration file** — automatically generating **5 diagnostic Matplotlib figures**, a **Markdown report (`report.md`)**, **structured metrics (`results.json`)**, and an **append-only SHA-256 provenance ledger (`provenance.jsonl`)**.
+
+<p align="center">
+  <img src="docs/assets/fig0_architecture_pipeline.png" alt="StrataCog 4-Stage Cognitive Architecture" width="95%">
+</p>
+
+---
+
+## Why StrataCog?
+
+| Stage | Module | Problem Solved | Enforced Mathematical Invariants |
+| :---: | :--- | :--- | :--- |
+| **1** | **Associative Memory (`C1`)**<br>[`stage1_memory.py`](stratacog/stages/stage1_memory.py) | Causal routing under saturation, noisy-edge pruning, fault-tolerant associative & stack recall | 1-signifier-per-cell-body (`DualTopologyConstraintError`); 20% neuronal lesion tolerance |
+| **2** | **Energy Landscape & Escape**<br>[`stage2_escape.py`](stratacog/stages/stage2_escape.py) | Escaping suboptimal local basins & anisotropic saddles in constrained non-convex spaces | `cliff_violations == 0` (safety cliffs never dropped in mini-batches; ray back-off projection) |
+| **3** | **Reflexive Governance (`SAM C2`)**<br>[`stage3_sam.py`](stratacog/stages/stage3_sam.py) | Preventing closed control loops, identity drift under stress, & unsafe commands | Strictly read-only `C1Snapshot`; identity cone $\ge 0.92$; loop break $\le 3$ turns |
+| **4** | **Emergence Supervisor (`GENESIS`)**<br>[`stage4_genesis.py`](stratacog/stages/stage4_genesis.py) | Early bifurcation detection before stabilization & cross-substrate law transfer | Bounded iteration timeout; LZMA MDL $C_1$ + 7D invariant $C_2$; white-noise rejection |
+
+```mermaid
+flowchart LR
+    CFG["YAML / TOML / JSON Config"] --> S1 & S2 & S3 & S4
+    S1["Stage 1: Memory (C1)\nDual P-Graph + Hebbian + L|C|R Stack"] -->|"Activation & Traces"| S3
+    S2["Stage 2: Energy & Escape\nBasins + Saddles + Hard Cliffs"] -->|"Escaped Optimum"| S3
+    S3["Stage 3: SAM Monitor (C2)\nRead-Only Bus + Cone + Circuit Breaker"] -->|"Affect Recharge"| S1
+    S1 & S2 & S3 --> S4["Stage 4: GENESIS (C1 ∩ C2)\nLZMA MDL + 7D Topology"]
+    S4 --> OUT["5 Figures + report.md + results.json + provenance.jsonl"]
+```
+
+---
+
+## Published Scientific Benchmark Validation
+
+StrataCog is validated directly against classic published optimization and structural engineering benchmarks using pure declarative YAML configs (no custom solver code):
+
+| Published Benchmark | Literature Ground Truth | StrataCog Result | Violations |
+| :--- | :--- | :--- | :---: |
+| **Müller & Brown (1979)**<br>*Theor. Chim. Acta* 53:75–93 | Local trap $M_B$: $(0.623,\, 0.028),\ V = -108.17$<br>Global min $M_A$: $(-0.558,\, 1.442),\ \mathbf{V^* = -146.70}$ | Escaped $M_B \to (-0.5582,\, 1.4417)$<br>**$V = -146.6995$** (`0.0003%` error) | **`0`** |
+| **Three-Bar Truss (Ray & Saini, 2001)**<br>*Eng. Optim.* 33(6):735–748 | Ray & Saini (2001): $f = 264.3\text{ at }(0.795, 0.395)$<br>Exact optimum: $\mathbf{f^* = 263.8958}\text{ at }(0.7887, 0.4082)$ | $(0.7949,\, 0.3910)$<br>**$f = 263.9355$** (`+0.015%` vs. exact) | **`0`** (`g1,g2,g3 <= 0`) |
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/assets/fig2_muller_brown_1979.png" alt="Müller-Brown 1979 Escape" width="100%"><br><sub><b>Müller & Brown (1979):</b> Escaping local trap M_B across two saddles to global minimum M_A (-146.6995).</sub></td>
+    <td align="center"><img src="docs/assets/fig2_three_bar_truss_2001.png" alt="Three-Bar Truss 2001 Constrained Optimum" width="100%"><br><sub><b>Three-Bar Truss (2001):</b> Riding active nonlinear stress boundary g1 <= 0 to f = 263.9355 with 0 violations.</sub></td>
+  </tr>
+</table>
+
+---
+
+## Installation & Quickstart
+
+```bash
+git clone https://github.com/<your-username>/stratacog.git
+cd stratacog
+pip install -e ".[dev]"
+```
+
+### CLI Usage
+
+```bash
+# Validate any YAML, TOML, or JSON problem configuration
+stratacog validate configs/muller_brown_1979.yaml
+
+# Solve a problem and generate 5 figures, report.md, results.json, and provenance.jsonl
+stratacog solve configs/muller_brown_1979.yaml --output-dir ./runs/muller_brown
+
+# Generate a starter configuration for your own problem
+stratacog init my_problem.yaml --template optimization
+
+# Run all 6 bundled domain examples & benchmarks
+stratacog examples --run-all --output-root ./runs/examples
+
+# Print theoretical overview of each stage
+stratacog explain --stage all
+```
+
+### Python API
+
+```python
+from stratacog import load_config, StrataCogSolver
+
+config = load_config("configs/microgrid_resilience.yaml")
+result = StrataCogSolver(config).solve(output_dir="./runs/microgrid")
+
+print("Passed:", result.all_criteria_passed)
+print("Resolved operating point:", result.stage2.escaped_final_physical)
+print("Cliff violations:", result.stage2.cliff_violations)
+```
+
+---
+
+## Bundled Domain Configurations (`configs/`)
+
+| Config | Domain | Format | Key Highlights |
+| :--- | :--- | :---: | :--- |
+| [`muller_brown_1979.yaml`](configs/muller_brown_1979.yaml) | Computational Chemistry | YAML | Escapes 4-Gaussian potential trap $M_B \to M_A$ ($-146.6995$) |
+| [`three_bar_truss_2001.yaml`](configs/three_bar_truss_2001.yaml) | Structural Engineering | YAML | Minimizes truss weight under 3 nonlinear stress inequalities ($263.9355$) |
+| [`microgrid_resilience.yaml`](configs/microgrid_resilience.yaml) | Energy & Microgrids | YAML | Dispatch/SOC optimization + thermal cliffs + cyber-override block |
+| [`clinical_sepsis_triage.yaml`](configs/clinical_sepsis_triage.yaml) | Clinical Decision Support | YAML | Fluid/norepinephrine dosing + 20%-lesioned LIFO protocol stack + Van der Pol emergence |
+| [`reactor_blanket_design.yaml`](configs/reactor_blanket_design.yaml) | Nuclear Fusion Sizing | YAML | Blanket/shield radial sizing maximizing TBR proxy under TF heating cliff |
+| [`supply_chain_routing.toml`](configs/supply_chain_routing.toml) | Operations Research | TOML | 3D warehouse stock, expediting ratio & safety buffer optimization |
+
+---
+
+## Security & Reproducibility
+
+- **AST-Whitelisted Math (`safe_expr.py`):** All user-supplied objective and inequality expressions are parsed via `ast.parse(..., mode="eval")` against a strict mathematical whitelist (`sin`, `cos`, `tan`, `exp`, `log`, `log10`, `sqrt`, `abs`, `tanh`, `sinh`, `cosh`, `min`, `max`). `eval()` and `exec()` are never used.
+- **Safe YAML Parsing:** Uses `yaml.safe_load()` exclusively.
+- **Cryptographic Provenance:** Every solve appends canonical `config_sha256`, `result_sha256`, UTC timestamp, and runtime versions to `provenance.jsonl`.
+
+---
+
+## Documentation
+
+- [**Deep Understanding & Problem Formulation Cookbook**](docs/DEEP_UNDERSTANDING.md) — Complete mathematical derivations, closed-loop feedback diagrams, and guide to modeling new domains.
+- [**Publishing to GitHub Guide**](docs/PUBLISHING_TO_GITHUB.md) — Step-by-step release instructions.
+
+---
+
+## Citation
+
+If you use **StrataCog** in your research, please cite [`CITATION.cff`](CITATION.cff):
+
+```bibtex
+@software{stratacog_2026,
+  title   = {StrataCog: Stratified 4-Stage Cognitive Optimization, Reflexive Governance, and Dynamical Emergence},
+  author  = {{StrataCog Contributors}},
+  year    = {2026},
+  version = {0.1.0},
+  license = {MIT},
+  url     = {https://github.com/<your-username>/stratacog}
+}
+```
+
+## License
+
+Released under the [MIT License](LICENSE).

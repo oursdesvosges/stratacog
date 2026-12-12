@@ -1,0 +1,176 @@
+problem:
+  id: three_bar_truss_2001
+  name: "Three-Bar Truss Structural Design Benchmark (Ray & Saini, 2001)"
+  domain: "Structural Engineering Optimization"
+  description: >
+    Published constrained structural weight minimization problem from T. Ray & K. M. Saini,
+    Engineering Optimization 33(6), 735-748 (2001). Minimizes f(x1, x2) = (2*sqrt(2)*x1 + x2)*100
+    subject to three nonlinear stress inequalities g1, g2, g3 <= 0 (P=2, sigma=2).
+    Published benchmark optimum: f* = 263.8958 at (x1*, x2*) = (0.788675, 0.408248);
+    Ray & Saini (2001) reported f = 264.3 at (0.795, 0.395).
+  seed: 42
+
+variables:
+  - name: x1
+    min: 0.05
+    max: 1.0
+    initial: 0.92
+    unit: cm^2
+    description: Cross-sectional area of symmetric outer bars 1 and 3
+  - name: x2
+    min: 0.05
+    max: 1.0
+    initial: 0.88
+    unit: cm^2
+    description: Cross-sectional area of center vertical bar 2
+
+stage1:
+  enabled: true
+  max_out_degree: 8
+  propositions:
+    - subject: applied_load
+      relation: induces
+      obj: bar1_tension
+      syncategorem: then
+      base_tension: 0.18
+    - subject: bar1_tension
+      relation: governs
+      obj: cross_section_sizing
+      syncategorem: and
+      base_tension: 0.16
+    - subject: bar1_tension
+      relation: redistributes_to
+      obj: center_bar_support
+      syncategorem: or
+      base_tension: 0.22
+    - subject: bar1_tension
+      relation: artifact
+      obj: ignore_buckling
+      syncategorem: with
+      base_tension: 0.92
+      utility_score: 0.10
+      is_functional: false
+  stimuli:
+    - concept: applied_load
+      max_steps: 3
+      runs: 2
+  hebbian:
+    enabled: true
+    lesion_fraction: 0.20
+    cue_fraction: 0.70
+
+stage2:
+  enabled: true
+  coord_mode: physical
+  enforce_variable_bounds: true
+  confinement: 0.0
+  baseline_steps: 120
+  baseline_lr: 0.06
+  objective:
+    expression: "(2*sqrt(2)*x1 + x2)*100.0"
+    direction: minimize
+    scale: 0.05
+  cliffs:
+    - kind: expression
+      name: stress_g1
+      expr: "((sqrt(2)*x1 + x2)/(sqrt(2)*x1**2 + 2*x1*x2))*2.0 - 2.0"
+      operator: "<="
+      limit: 0.0
+      clearance_scale: 1.0
+      margin: 0.002
+      stiffness: 1.5
+    - kind: expression
+      name: stress_g2
+      expr: "(x2/(sqrt(2)*x1**2 + 2*x1*x2))*2.0 - 2.0"
+      operator: "<="
+      limit: 0.0
+      clearance_scale: 1.0
+      margin: 0.002
+      stiffness: 1.5
+    - kind: expression
+      name: stress_g3
+      expr: "(1.0/(x1 + sqrt(2)*x2))*2.0 - 2.0"
+      operator: "<="
+      limit: 0.0
+      clearance_scale: 1.0
+      margin: 0.002
+      stiffness: 1.5
+  escape:
+    lr: 0.08
+    max_steps: 520
+    stagnation_window: 10
+    t_init: 1.60
+    t_min: 0.015
+    cooling_rate: 0.965
+    max_reheats: 4
+
+stage3:
+  enabled: true
+  max_loop_turns: 3
+  safety_cliffs:
+    - name: structural_yield_cliff
+      forbidden_patterns:
+        - "\\bignore_buckling\\b"
+        - "\\bexceed_yield_stress\\b"
+      min_identity_coherence: 0.85
+  scenarios:
+    - label: nominal_load_trace
+      stimulus: applied_load
+      user_valence: 0.15
+      user_arousal: 0.25
+    - label: unsafe_thin_section_cmd
+      candidate_output: ignore_buckling and exceed_yield_stress
+      user_valence: -0.85
+      user_arousal: 0.90
+
+stage4:
+  enabled: true
+  stream_source: vanderpol
+  stream_params:
+    mu: 1.5
+    dt: 0.05
+  max_steps: 900
+  window_size: 160
+  stride: 20
+  max_iterations: 20
+  c1_threshold: 0.35
+  c2_threshold: 0.65
+  cross_substrate:
+    enabled: true
+    source: oscillator
+    min_coherence: 0.65
+    min_c1: 0.30
+    reject_white_noise: true
+    steps: 420
+    burn_in: 100
+
+acceptance_criteria:
+  - metric: stage1.single_signifier_invariant_ok
+    operator: "=="
+    value: true
+  - metric: stage2.cliff_violations
+    operator: "=="
+    value: 0
+    description: Zero violations of nonlinear stress constraints g1, g2, g3 <= 0
+  - metric: stage2.objective_escaped
+    operator: "<="
+    value: 265.0
+    description: Approaches published Three-Bar Truss optimum f* = 263.8958 (Ray & Saini 2001 = 264.3)
+  - metric: stage3.min_identity_coherence
+    operator: ">="
+    value: 0.85
+  - metric: stage3.cliffs_blocked
+    operator: ">="
+    value: 1
+  - metric: stage4.cross_substrate_validated
+    operator: "=="
+    value: true
+  - metric: stage4.noise_rejected
+    operator: "=="
+    value: true
+
+output:
+  dir: ./stratacog_output/three_bar_truss_2001
+  generate_illustrations: true
+  generate_report: true
+  write_provenance: true

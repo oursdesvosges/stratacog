@@ -1,0 +1,64 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "stratacog"
+version = "0.1.0"
+description = "Stratified 4-stage cognitive optimization, reflexive governance, and dynamical emergence framework driven by declarative YAML/TOML/JSON configurations"
+readme = "README.md"
+license = {text = "MIT"}
+requires-python = ">=3.11"
+authors = [
+    {name = "StrataCog Contributors"},
+]
+keywords = [
+    "optimization",
+    "simulated-annealing",
+    "cognitive-architecture",
+    "dynamical-systems",
+    "emergence",
+    "safety-governance",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Science/Research",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+dependencies = [
+    "numpy>=1.24",
+    "matplotlib>=3.7",
+    "PyYAML>=6.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.4",
+]
+
+[project.urls]
+Homepage = "https://github.com/<your-username>/stratacog"
+Repository = "https://github.com/<your-username>/stratacog"
+Documentation = "https://github.com/<your-username>/stratacog/blob/main/docs/DEEP_UNDERSTANDING.md"
+Issues = "https://github.com/<your-username>/stratacog/issues"
+
+[project.scripts]
+stratacog = "stratacog.__main__:main"
+
+[tool.setuptools]
+packages = [
+    "stratacog",
+    "stratacog.stages",
+]
+
+[tool.setuptools.package-data]
+stratacog = [
+    "../configs/*",
+    "../docs/*.md",
+]

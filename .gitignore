@@ -1,0 +1,33 @@
+# Byte-compiled / Python caches
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# Test & coverage caches
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Packaging / distribution
+*.egg-info/
+.eggs/
+dist/
+build/
+
+# Virtual environments & secrets
+.venv/
+venv/
+.env
+.env.*
+
+# Generated run outputs
+stratacog_output/
+stratacog_examples_out/
+runs/
+*.log
+
+# Editor / OS clutter
+.DS_Store
+.vscode/
+.idea/

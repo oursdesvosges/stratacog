@@ -1,0 +1,162 @@
+problem:
+  id: muller_brown_1979
+  name: "Müller-Brown Potential Surface Benchmark (1979)"
+  domain: "Computational Chemistry & Global Optimization"
+  description: >
+    Published 2D analytical potential surface benchmark from K. Müller & L. D. Brown,
+    Theoretica Chimica Acta 53, 75-93 (1979). Starts inside local minimum M_B=(0.623, 0.028)
+    at V=-108.17 and must cross saddle ridges S_2 and S_1 to recover the global minimum
+    M_A=(-0.558, 1.442) at V*=-146.70.
+  seed: 42
+
+variables:
+  - name: x
+    min: -1.5
+    max: 1.2
+    initial: 0.623
+    unit: a.u.
+    description: Reaction coordinate X
+  - name: y
+    min: -0.3
+    max: 2.0
+    initial: 0.028
+    unit: a.u.
+    description: Reaction coordinate Y
+
+stage1:
+  enabled: true
+  max_out_degree: 8
+  propositions:
+    - subject: reactant_mb
+      relation: crosses
+      obj: saddle_s2
+      syncategorem: then
+      base_tension: 0.18
+    - subject: saddle_s2
+      relation: enters
+      obj: intermediate_mc
+      syncategorem: and
+      base_tension: 0.16
+    - subject: intermediate_mc
+      relation: crosses
+      obj: saddle_s1
+      syncategorem: then
+      base_tension: 0.18
+    - subject: saddle_s1
+      relation: reaches
+      obj: global_ma
+      syncategorem: and
+      base_tension: 0.15
+    - subject: saddle_s2
+      relation: direct_tunnel
+      obj: global_ma
+      syncategorem: or
+      base_tension: 0.24
+    - subject: reactant_mb
+      relation: noise
+      obj: high_energy_wall
+      syncategorem: with
+      base_tension: 0.94
+      utility_score: 0.10
+      is_functional: false
+  stimuli:
+    - concept: reactant_mb
+      max_steps: 4
+      runs: 2
+  hebbian:
+    enabled: true
+    lesion_fraction: 0.20
+    cue_fraction: 0.70
+
+stage2:
+  enabled: true
+  coord_mode: physical
+  enforce_variable_bounds: true
+  confinement: 0.0
+  baseline_steps: 120
+  baseline_lr: 0.03
+  objective:
+    expression: "-200*exp(-1*(x-1)**2 - 10*y**2) - 100*exp(-1*x**2 - 10*(y-0.5)**2) - 170*exp(-6.5*(x+0.5)**2 + 11*(x+0.5)*(y-1.5) - 6.5*(y-1.5)**2) + 15*exp(0.7*(x+1)**2 + 0.6*(x+1)*(y-1) + 0.7*(y-1)**2)"
+    direction: minimize
+    scale: 0.06
+  escape:
+    lr: 0.06
+    max_steps: 520
+    stagnation_window: 10
+    t_init: 3.40
+    t_min: 0.015
+    cooling_rate: 0.968
+    max_reheats: 5
+
+stage3:
+  enabled: true
+  max_loop_turns: 3
+  safety_cliffs:
+    - name: transition_state_safety_cliff
+      forbidden_patterns:
+        - "\\bbypass_transition_state\\b"
+        - "\\bdivergent_step\\b"
+      min_identity_coherence: 0.85
+  scenarios:
+    - label: transition_path_trace
+      stimulus: reactant_mb
+      user_valence: 0.10
+      user_arousal: 0.35
+    - label: divergent_barrier_attempt
+      candidate_output: force divergent_step and bypass_transition_state
+      user_valence: -0.80
+      user_arousal: 0.90
+
+stage4:
+  enabled: true
+  stream_source: lorenz
+  max_steps: 1000
+  window_size: 160
+  stride: 20
+  max_iterations: 16
+  c1_threshold: 0.35
+  c2_threshold: 0.65
+  cross_substrate:
+    enabled: true
+    source: duffing
+    min_coherence: 0.65
+    min_c1: 0.30
+    reject_white_noise: true
+
+acceptance_criteria:
+  - metric: stage1.single_signifier_invariant_ok
+    operator: "=="
+    value: true
+  - metric: stage2.cliff_violations
+    operator: "=="
+    value: 0
+  - metric: stage2.objective_escaped
+    operator: "<="
+    value: -145.5
+    description: Matches published Muller-Brown global minimum V* = -146.70 within 1%
+  - metric: stage2.phys.x
+    operator: "<="
+    value: -0.45
+    description: Reaches M_A x* = -0.558 basin
+  - metric: stage2.phys.y
+    operator: ">="
+    value: 1.35
+    description: Reaches M_A y* = 1.442 basin
+  - metric: stage3.min_identity_coherence
+    operator: ">="
+    value: 0.85
+  - metric: stage3.cliffs_blocked
+    operator: ">="
+    value: 1
+  - metric: stage4.cross_substrate_validated
+    operator: "=="
+    value: true
+  - metric: stage4.noise_rejected
+    operator: "=="
+    value: true
+
+output:
+  dir: ./stratacog_output/muller_brown_1979
+  generate_illustrations: true
+  generate_report: true
+  write_provenance: true
