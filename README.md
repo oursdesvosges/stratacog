@@ -123,8 +123,9 @@ print("Cliff violations:", result.stage2.cliff_violations)
 
 ## Documentation
 
-- [**Deep Understanding & Problem Formulation Cookbook**](docs/DEEP_UNDERSTANDING.md) — Complete mathematical derivations, closed-loop feedback diagrams, and guide to modeling new domains.
-- [**Publishing to GitHub Guide**](docs/PUBLISHING_TO_GITHUB.md) — Step-by-step release instructions.
+- [**Deep Understanding & Problem Formulation Cookbook**](docs/DEEP_UNDERSTANDING.md) ([**PDF**](docs/DEEP_UNDERSTANDING.pdf)) — Complete mathematical derivations, Paul Jorion's theoretical lineage, closed-loop feedback diagrams, and guide to modeling new domains.
+- [**Publishing to GitHub Guide**](docs/PUBLISHING_TO_GITHUB.md) ([**PDF**](docs/PUBLISHING_TO_GITHUB.pdf)) — Step-by-step release instructions.
+- Regenerate PDFs anytime from Markdown via `python3 scripts/build_docs_pdf.py` (requires `pandoc` + `pdflatex`).
 
 ---
 
