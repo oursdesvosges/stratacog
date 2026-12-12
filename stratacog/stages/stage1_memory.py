@@ -1,4 +1,4 @@
-"""Stage 1: Dual P-Graph Associative Memory, Hebbian Cell Assemblies, and 3-Part Pushdown Store."""
+"""Stage 1: Dual P-Graph Associative Memory (inspired by Paul Jorion's ANELLA / P-graph, 1989), Hebbian Assemblies, and 3-Part Pushdown Store."""
 
 from __future__ import annotations
 

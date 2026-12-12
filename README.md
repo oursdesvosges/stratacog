@@ -7,7 +7,7 @@
 [![CI](https://github.com/oursdesvosges/stratacog/actions/workflows/ci.yml/badge.svg)](https://github.com/oursdesvosges/stratacog/actions/workflows/ci.yml)
 [![Benchmarks](https://github.com/oursdesvosges/stratacog/actions/workflows/benchmarks.yml/badge.svg)](https://github.com/oursdesvosges/stratacog/actions/workflows/benchmarks.yml)
 
-**StrataCog** is an independent, zero-boilerplate Python framework that solves non-convex constrained optimization, fault-tolerant causal routing, autonomous safety governance, and online regime-transition discovery from a **single declarative YAML, TOML, or JSON configuration file** — automatically generating **5 diagnostic Matplotlib figures**, a **Markdown report (`report.md`)**, **structured metrics (`results.json`)**, and an **append-only SHA-256 provenance ledger (`provenance.jsonl`)**.
+**StrataCog** is an independent, zero-boilerplate Python framework inspired by the foundational ideas and work of **Paul Jorion** (*Principes des systèmes intelligents*, 1989; **ANELLA** & the **P-graph**; **GENESIS**). It unifies non-convex constrained optimization, fault-tolerant causal routing, autonomous safety governance, and online regime-transition discovery from a **single declarative YAML, TOML, or JSON configuration file** — automatically generating **5 diagnostic Matplotlib figures**, a **Markdown report (`report.md`)**, **structured metrics (`results.json`)**, and an **append-only SHA-256 provenance ledger (`provenance.jsonl`)**.
 
 <p align="center">
   <img src="docs/assets/fig0_architecture_pipeline.png" alt="StrataCog 4-Stage Cognitive Architecture" width="95%">
@@ -125,6 +125,17 @@ print("Cliff violations:", result.stage2.cliff_violations)
 
 - [**Deep Understanding & Problem Formulation Cookbook**](docs/DEEP_UNDERSTANDING.md) — Complete mathematical derivations, closed-loop feedback diagrams, and guide to modeling new domains.
 - [**Publishing to GitHub Guide**](docs/PUBLISHING_TO_GITHUB.md) — Step-by-step release instructions.
+
+---
+
+## Theoretical Heritage & References
+
+StrataCog is an independent open-source implementation directly inspired by the theoretical and computational work of **Paul Jorion**:
+
+- **Paul Jorion (1989), *Principes des systèmes intelligents*** (Paris: Masson) — introduced affect-driven associative memory, the separation between content words and structural syncategorems, and emergent logical inference (syllogisms) without hard-coded symbolic rules.
+- **ANELLA (*Associative Network with Emergent Logical and Learning Abilities*) & the P-Graph** (Paul Jorion, British Telecom *Connex* AI laboratory, 1989–1990) — introduced the dual **P-graph** memory topology (relation hubs as cell bodies carrying a single lexical signifier, affect tension routing $\arg\min V_{\text{affect}}$, and post-utterance affect devaluation), directly inspiring **Stage 1** ([`stage1_memory.py`](stratacog/stages/stage1_memory.py)).
+- **GENESIS** (Paul Jorion, [pauljorion.com](https://www.pauljorion.com)) — research into variational emergence, structural compression ($C_1$), and cross-substrate invariants ($C_2$) for detecting coherent dynamics before steady-state stabilization, directly inspiring **Stage 4** ([`stage4_genesis.py`](stratacog/stages/stage4_genesis.py)).
+- **Classical Optimization & Dynamical Literature** — complements Jorion's cognitive architecture with **Pulvermüller, Knoblauch & Wennekers** (Hebbian cell assemblies and neuronal pushdown stores), **Wales & Doye (1997)** (Basin-Hopping), **Müller & Brown (1979)**, and **Ray & Saini (2001)** benchmarks.
 
 ---
 

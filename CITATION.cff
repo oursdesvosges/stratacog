@@ -1,6 +1,7 @@
 cff-version: 1.2.0
 title: "StrataCog: Stratified 4-Stage Cognitive Optimization, Reflexive Governance, and Dynamical Emergence"
 message: "If you use StrataCog in academic work or benchmarks, please cite it using this metadata."
+abstract: "An independent open-source 4-stage cognitive optimization, reflexive governance, and dynamical emergence package inspired by Paul Jorion's work on ANELLA, the P-graph (Principes des systemes intelligents, 1989), and GENESIS."
 type: software
 version: 0.1.0
 date-released: "2026-12-12"
@@ -10,8 +11,28 @@ authors:
   - name: "StrataCog Contributors"
 keywords:
   - cognitive-architecture
+  - paul-jorion
+  - anella
+  - p-graph
+  - genesis
   - stochastic-escape
   - safety-governance
   - dynamical-emergence
   - hebbian-attractor
   - mdl-compression
+references:
+  - type: book
+    authors:
+      - family-names: "Jorion"
+        given-names: "Paul"
+    title: "Principes des systèmes intelligents"
+    year: 1989
+    publisher:
+      name: "Masson"
+      city: "Paris"
+  - type: generic
+    authors:
+      - family-names: "Jorion"
+        given-names: "Paul"
+    title: "ANELLA (Associative Network with Emergent Logical and Learning Abilities), P-graph & GENESIS"
+    url: "https://www.pauljorion.com"

@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "stratacog"
 version = "0.1.0"
-description = "Stratified 4-stage cognitive optimization, reflexive governance, and dynamical emergence framework driven by declarative YAML/TOML/JSON configurations"
+description = "Stratified 4-stage cognitive optimization, reflexive governance, and dynamical emergence framework inspired by Paul Jorion's ANELLA, P-graph, and GENESIS concepts"
 readme = "README.md"
 license = {text = "MIT"}
 requires-python = ">=3.11"
@@ -13,6 +13,10 @@ authors = [
     {name = "StrataCog Contributors"},
 ]
 keywords = [
+    "paul-jorion",
+    "anella",
+    "p-graph",
+    "genesis",
     "optimization",
     "simulated-annealing",
     "cognitive-architecture",

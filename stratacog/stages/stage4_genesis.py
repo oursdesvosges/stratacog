@@ -1,4 +1,4 @@
-"""Stage 4: GENESIS (C1 ∩ C2) Online Emergence Supervisor & Plug-and-Play Stream Adapters."""
+"""Stage 4: GENESIS (C1 ∩ C2) Online Emergence Supervisor (inspired by Paul Jorion's GENESIS research) & Plug-and-Play Stream Adapters."""
 
 from __future__ import annotations
 

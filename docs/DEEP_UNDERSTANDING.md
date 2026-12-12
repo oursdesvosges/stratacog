@@ -4,6 +4,17 @@ This document explains **why** each of the 4 stratified stages exists, **how** t
 
 ---
 
+## 0. Theoretical Lineage — Paul Jorion's Foundational Work
+
+`stratacog` builds upon the conceptual architecture introduced by **Paul Jorion**:
+
+- ***Principes des systèmes intelligents* (Masson, 1989) & ANELLA (*Associative Network with Emergent Logical and Learning Abilities*, BT *Connex*):** Demonstrated that logical chaining and syllogistic reasoning can emerge from an associative word universe governed by affective tension ($V_{\text{affect}}$), explicit distinction between content signifiers and syncategorems, and the dual **P-graph** topology where relation cell bodies enforce a single-signifier invariant and devalue traversed pathways after enunciation (**Stage 1**).
+- **GENESIS Emergence Framework ([pauljorion.com](https://www.pauljorion.com)):** Explored the formal intersection $C_1 \cap C_2$ combining structural compression with cross-substrate coherence to identify emergent dynamical order prior to full stabilization (**Stage 4**).
+
+`stratacog` couples these Jorion-inspired associative and emergence layers with a continuous constrained escape engine (**Stage 2**) and a read-only reflexive safety monitor (**Stage 3**).
+
+---
+
 ## 1. Why Four Stratified Stages?
 
 Single-paradigm solvers fail in predictable ways on real-world engineering, clinical, and dynamical systems:
