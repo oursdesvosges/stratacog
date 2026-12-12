@@ -341,7 +341,7 @@ def write_dossier(
             "config_sha256": result.config_sha256,
             "result_sha256": result.result_sha256(),
             "all_criteria_passed": result.all_criteria_passed,
-            "stratacog_version": "0.2.0",
+            "stratacog_version": "0.2.1",
             "numpy_version": np.__version__,
             "python_version": platform.python_version(),
             "prev_entry_sha256": prev_hash,

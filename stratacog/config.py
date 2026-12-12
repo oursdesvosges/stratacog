@@ -243,6 +243,9 @@ class CliffSpec:
     operator: str = "<="  # "<=" means expr <= limit is SAFE; ">=" means expr >= limit is SAFE
     limit: float = 0.0
     clearance_scale: float = 1.0
+    k_sigma: float = 0.0
+    std_rel: float = 0.0
+    std_expr: str = ""
     # Shared barrier parameters
     margin: float = 0.35
     stiffness: float = 40.0
@@ -252,6 +255,10 @@ class CliffSpec:
             raise ConfigValidationError(f"Cliff kind must be one of {sorted(_VALID_CLIFF_KINDS)}.")
         if self.margin <= 0.0 or self.stiffness < 0.0:
             raise ConfigValidationError("Cliff margin must be > 0 and stiffness >= 0.")
+        if self.k_sigma < 0.0 or not math.isfinite(self.k_sigma):
+            raise ConfigValidationError("Cliff k_sigma must be finite and >= 0.")
+        if self.std_rel < 0.0 or not math.isfinite(self.std_rel):
+            raise ConfigValidationError("Cliff std_rel must be finite and >= 0.")
         if self.kind in ("halfspace", "ball"):
             if len(self.vector) < 2:
                 raise ConfigValidationError(f"Geometric cliff '{self.kind}' requires vector with dim >= 2.")
@@ -259,6 +266,10 @@ class CliffSpec:
                 raise ConfigValidationError("Halfspace cliff vector must be non-zero.")
             if self.kind == "ball" and self.threshold_or_radius <= 0.0:
                 raise ConfigValidationError("Ball cliff threshold_or_radius must be > 0.")
+            if self.k_sigma > 0.0 or self.std_rel > 0.0 or self.std_expr.strip():
+                raise ConfigValidationError(
+                    "Probabilistic k_sigma/std_rel/std_expr fields are only supported for 'expression' cliffs."
+                )
         else:
             if not self.expr.strip():
                 raise ConfigValidationError("Expression cliff requires non-empty 'expr'.")
@@ -493,6 +504,11 @@ def _validate_cross_fields(cfg: ProblemConfig) -> None:
                     SafeExpression(cliff.expr, allowed_vars=allowed)
                 except ExpressionSecurityError as exc:
                     raise ConfigValidationError(f"Invalid expression cliff '{cliff.name}': {exc}") from exc
+                if cliff.std_expr.strip():
+                    try:
+                        SafeExpression(cliff.std_expr, allowed_vars=allowed)
+                    except ExpressionSecurityError as exc:
+                        raise ConfigValidationError(f"Invalid std_expr on cliff '{cliff.name}': {exc}") from exc
 
         dim = n_vars if n_vars >= 2 else (
             len(cfg.stage2.basins[0].center)
@@ -678,6 +694,9 @@ def parse_config_dict(raw: Mapping[str, Any], source_path: Optional[str] = None)
                 operator=str(cm.get("operator", "<=")),
                 limit=_as_float(cm.get("limit", 0.0), f"stage2.cliffs[{idx}].limit"),
                 clearance_scale=_as_float(cm.get("clearance_scale", 1.0), f"stage2.cliffs[{idx}].clearance_scale"),
+                k_sigma=_as_float(cm.get("k_sigma", 0.0), f"{ctx}.k_sigma"),
+                std_rel=_as_float(cm.get("std_rel", 0.0), f"{ctx}.std_rel"),
+                std_expr=str(cm.get("std_expr", "")),
                 margin=_as_float(cm.get("margin", 0.35), f"stage2.cliffs[{idx}].margin"),
                 stiffness=_as_float(cm.get("stiffness", 40.0), f"stage2.cliffs[{idx}].stiffness"),
             )

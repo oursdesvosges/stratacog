@@ -2,6 +2,13 @@
 
 All notable changes to **StrataCog** are documented in this file.
 
+## [0.2.1] - 2026-12-12
+
+### Added
+- **Declarative `k_sigma` / `std_rel` / `std_expr` Cliff Fields (`config.py`, `solver.py`):** Extended `CliffSpec` and `StrataCogSolver` with probabilistic uncertainty margins (`mean + k*std <= limit` / `mean - k*std >= limit`) validated directly on `ExpressionCliff` configurations.
+- **Runtime `objective_hook` & `cliff_hooks` (`solver.py`):** Added `objective_hook` (`CallableObjective`) and `cliff_hooks` (`CallableCliff` instances or `hook(scaler)` factories) injection to `StrataCogSolver` without coupling to external repositories.
+- **PDR/FDR Fusion Benchmark Upgrade ([`reactor_blanket_design.yaml`](configs/reactor_blanket_design.yaml), [`pdr_fdr_fusion_hook_demo.py`](scripts/pdr_fdr_fusion_hook_demo.py), [`test_pdr_fdr_fusion_hook.py`](tests/test_pdr_fdr_fusion_hook.py)):** Upgraded `reactor_blanket_design.yaml` to `2σ` TF nuclear heating (`shield_cm >= 31.7 cm`) and `2σ` Vacuum Vessel EOL DPA safety cliffs, added coupled exponential PDR/FDR fusion hooks and Pareto trade-off tests (**61** passing tests total).
+
 ## [0.2.0] - 2026-12-12
 
 ### Added

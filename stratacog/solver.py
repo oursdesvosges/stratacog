@@ -6,7 +6,7 @@ from dataclasses import asdict, dataclass, field
 import hashlib
 import json
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 import numpy as np
 
 from stratacog.config import ProblemConfig
@@ -21,6 +21,8 @@ from stratacog.stages.stage1_memory import (
 )
 from stratacog.stages.stage2_escape import (
     Basin,
+    CallableCliff,
+    CallableObjective,
     CoordinateScaler,
     EnergyEscapeEngine,
     EnergyLandscape,
@@ -259,8 +261,15 @@ def _build_stream_adapter(source: str, params: Dict[str, Any]) -> Any:
 class StrataCogSolver:
     """Executes Stages 1 -> 2 -> 3 -> 4 cleanly from any validated ProblemConfig."""
 
-    def __init__(self, config: ProblemConfig) -> None:
+    def __init__(
+        self,
+        config: ProblemConfig,
+        objective_hook: Optional[Callable[[np.ndarray], float]] = None,
+        cliff_hooks: Sequence[Callable[[CoordinateScaler], CallableCliff] | CallableCliff] = (),
+    ) -> None:
         self.config = config
+        self.objective_hook = objective_hook
+        self.cliff_hooks = tuple(cliff_hooks)
 
     def _run_stage1(self) -> Tuple[Stage1Report, Optional[DualPGraphANELLA]]:
         s1_cfg = self.config.stage1
@@ -430,11 +439,16 @@ class StrataCogSolver:
                 )
             )
 
-        cliffs: List[PenaltyCliff | ExpressionCliff] = []
+        cliffs: List[PenaltyCliff | ExpressionCliff | CallableCliff] = []
         allowed_vars = frozenset(scaler.names)
         for c in s2_cfg.cliffs:
             if c.kind == "expression":
                 expr = SafeExpression(c.expr, allowed_vars=allowed_vars)
+                std_expr_obj = (
+                    SafeExpression(c.std_expr, allowed_vars=allowed_vars)
+                    if c.std_expr.strip()
+                    else None
+                )
                 cliffs.append(
                     ExpressionCliff(
                         name=c.name or "expr_cliff",
@@ -445,6 +459,9 @@ class StrataCogSolver:
                         clearance_scale=c.clearance_scale,
                         margin=c.margin,
                         stiffness=c.stiffness,
+                        k_sigma=c.k_sigma,
+                        std_rel=c.std_rel,
+                        std_expr=std_expr_obj,
                     )
                 )
             elif c.kind == "halfspace":
@@ -508,8 +525,23 @@ class StrataCogSolver:
                     )
                 )
 
-        objective: Optional[ExpressionObjective] = None
-        if s2_cfg.objective is not None:
+        for hook in self.cliff_hooks:
+            cl_obj = hook if isinstance(hook, CallableCliff) else hook(scaler)
+            if not isinstance(cl_obj, CallableCliff):
+                raise TypeError(
+                    f"cliff_hooks entries must produce CallableCliff instances, got {type(cl_obj).__name__}."
+                )
+            cliffs.append(cl_obj)
+
+        objective: Optional[ExpressionObjective | CallableObjective] = None
+        if self.objective_hook is not None:
+            objective = CallableObjective(
+                fn=self.objective_hook,
+                scaler=scaler,
+                direction=s2_cfg.objective.direction if s2_cfg.objective is not None else "minimize",
+                scale=s2_cfg.objective.scale if s2_cfg.objective is not None else 1.0,
+            )
+        elif s2_cfg.objective is not None:
             obj_expr = SafeExpression(s2_cfg.objective.expression, allowed_vars=allowed_vars)
             objective = ExpressionObjective(
                 expr=obj_expr,

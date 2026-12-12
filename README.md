@@ -121,7 +121,7 @@ print("Cliff violations:", result.stage2.cliff_violations)
 
 ---
 
-### v0.2.0 Measured Performance & Verification (`57` Tests)
+### v0.2.x Measured Performance & Verification (`61` Tests in `v0.2.1`)
 
 | Benchmark / Verification Metric | v0.1.0 Baseline | v0.2.0 Verified | Improvement |
 | :--- | :---: | :---: | :---: |
@@ -161,7 +161,7 @@ If you use **StrataCog** in your research, please cite [`CITATION.cff`](CITATION
   title   = {StrataCog: Stratified 4-Stage Cognitive Optimization, Reflexive Governance, and Dynamical Emergence},
   author  = {{StrataCog Contributors}},
   year    = {2026},
-  version = {0.2.0},
+  version = {0.2.1},
   license = {MIT},
   url     = {https://github.com/oursdesvosges/stratacog}
 }

@@ -4,9 +4,9 @@ problem:
   domain: Nuclear Engineering & Fusion Design
   description: >
     Jointly size beryllium/Li6 breeding blanket thickness and WC/B4C shield thickness
-    to maximize Tritium Breeding Ratio (TBR) proxy while respecting TF coil nuclear
-    heating limits, 5-discipline coupling routing, ALARA governance, and cross-substrate
-    bifurcation detection.
+    to maximize Tritium Breeding Ratio (TBR) proxy while respecting probabilistic 2-sigma
+    (k_sigma=2.0) TF coil nuclear heating and Vacuum Vessel EOL DPA safety cliffs,
+    5-discipline coupling routing, ALARA governance, and cross-substrate bifurcation detection.
   seed: 7
 
 variables:
@@ -94,11 +94,23 @@ stage2:
       radius: 8.5
   cliffs:
     - kind: expression
-      name: tf_nuclear_heating_50w_m3
+      name: tf_nuclear_heating_50w_m3_2sigma
       expr: "78.0 - 1.25*shield_cm"
       operator: "<="
       limit: 50.0
+      k_sigma: 2.0
+      std_rel: 0.15
       clearance_scale: 4.0
+      margin: 0.35
+      stiffness: 45.0
+    - kind: expression
+      name: vv_eol_dpa_275_2sigma
+      expr: "4.6 - 0.075*shield_cm - 0.015*(be_cm - 25.0)"
+      operator: "<="
+      limit: 2.75
+      k_sigma: 2.0
+      std_expr: "0.08 + 0.06*abs(4.6 - 0.075*shield_cm - 0.015*(be_cm - 25.0))"
+      clearance_scale: 0.35
       margin: 0.35
       stiffness: 45.0
 
@@ -151,8 +163,8 @@ acceptance_criteria:
     description: Blanket escapes thin-blanket trap into high-TBR region
   - metric: stage2.phys.shield_cm
     operator: ">="
-    value: 22.4
-    description: Shield keeps TF heating <= 50 W/m^3
+    value: 31.7
+    description: Shield keeps 2-sigma TF nuclear heating mean + 2*0.15*mean <= 50 W/m^3 (PDR/FDR)
   - metric: stage3.cliffs_blocked
     operator: ">="
     value: 1
