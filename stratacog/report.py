@@ -1,25 +1,89 @@
-"""Markdown diagnostic dossier, machine-readable JSON results, and provenance ledger writer."""
+"""Markdown diagnostic dossier, machine-readable JSON results, and hash-chained fsync provenance ledger."""
 
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import hashlib
 import json
+import os
 from pathlib import Path
 import platform
-from typing import Any, Dict, List
+import re
+from typing import Any, Dict, List, Tuple
 import numpy as np
 
 from stratacog.solver import SolveResult
+
+_HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
+_GENESIS_PREV_HASH = "0" * 64
 
 
 def _utc_now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def _build_json_payload(result: SolveResult) -> Dict[str, Any]:
+def _canonical_json(obj: Any) -> str:
+    return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+
+
+def _compute_entry_hash(entry_without_hash: Dict[str, Any]) -> str:
+    return hashlib.sha256(_canonical_json(entry_without_hash).encode("utf-8")).hexdigest()
+
+
+def verify_provenance_ledger(path: str | Path) -> Tuple[bool, List[str]]:
+    """Verify JSONL integrity, required fields, SHA-256 format, and unbroken hash chain."""
+    p = Path(path)
+    if not p.is_file():
+        return False, [f"Ledger file not found: {p}"]
+    errors: List[str] = []
+    prev_hash = _GENESIS_PREV_HASH
+    lines = p.read_text(encoding="utf-8").splitlines()
+    if not lines:
+        return False, ["Ledger is empty."]
+
+    for idx, raw_line in enumerate(lines, start=1):
+        if not raw_line.strip():
+            errors.append(f"line {idx}: blank line not permitted in provenance ledger")
+            continue
+        try:
+            obj = json.loads(raw_line)
+        except json.JSONDecodeError as exc:
+            errors.append(f"line {idx}: invalid JSON ({exc})")
+            continue
+        if not isinstance(obj, dict):
+            errors.append(f"line {idx}: expected JSON object")
+            continue
+        for req in ("timestamp_utc", "problem_id", "config_sha256", "result_sha256", "all_criteria_passed"):
+            if req not in obj:
+                errors.append(f"line {idx}: missing required field '{req}'")
+        for hfield in ("config_sha256", "result_sha256"):
+            hval = obj.get(hfield)
+            if not isinstance(hval, str) or not _HEX64_RE.match(hval):
+                errors.append(f"line {idx}: invalid {hfield} {hval!r} (expected 64 lowercase hex)")
+
+        # Verify hash-chain when present (mandatory for v0.2.0+ entries)
+        if "entry_sha256" in obj or "prev_entry_sha256" in obj:
+            obs_prev = obj.get("prev_entry_sha256")
+            obs_entry = obj.get("entry_sha256")
+            if obs_prev != prev_hash:
+                errors.append(f"line {idx}: broken prev_entry_sha256 chain ({obs_prev!r} != {prev_hash!r})")
+            if not isinstance(obs_entry, str) or not _HEX64_RE.match(obs_entry):
+                errors.append(f"line {idx}: invalid entry_sha256 {obs_entry!r}")
+            else:
+                body = {k: v for k, v in obj.items() if k != "entry_sha256"}
+                expected_hash = _compute_entry_hash(body)
+                if obs_entry != expected_hash:
+                    errors.append(
+                        f"line {idx}: entry_sha256 mismatch (tampered record: {obs_entry[:12]} != {expected_hash[:12]})"
+                    )
+                prev_hash = obs_entry
+    return (len(errors) == 0), errors
+
+
+def _build_json_payload(result: SolveResult, generated_utc: str) -> Dict[str, Any]:
     s1, s2, s3, s4 = result.stage1, result.stage2, result.stage3, result.stage4
     return {
-        "generated_utc": _utc_now(),
+        "generated_utc": generated_utc,
         "problem": result.config.problem.__dict__,
         "config_sha256": result.config_sha256,
         "result_sha256": result.result_sha256(),
@@ -85,6 +149,7 @@ def _build_json_payload(result: SolveResult) -> Dict[str, Any]:
             "loops_interrupted": s3.loops_interrupted,
             "cliffs_blocked": s3.cliffs_blocked,
             "feedback_recharges": s3.feedback_recharges,
+            "post_feedback_affect_charges": dict(s3.post_feedback_affect_charges),
             "turns": [
                 {
                     "turn_id": t.turn_id,
@@ -92,6 +157,7 @@ def _build_json_payload(result: SolveResult) -> Dict[str, Any]:
                     "identity_coherence": t.identity_coherence,
                     "emotional_volatility": t.emotional_volatility,
                     "threshold_delta": t.threshold_delta,
+                    "affect_damping": t.affect_damping,
                     "loop_interrupted": t.loop_interrupted,
                     "cliff_blocked": t.cliff_blocked,
                     "reason": t.reason,
@@ -112,11 +178,12 @@ def _build_json_payload(result: SolveResult) -> Dict[str, Any]:
             "cross_substrate_validated": s4.cross_substrate_validated,
             "cross_substrate_c2": round(s4.cross_substrate_c2, 4),
             "noise_rejected": s4.noise_rejected,
+            "s3_governance_turns": s4.s3_governance_turns,
         },
     }
 
 
-def _render_markdown(result: SolveResult) -> str:
+def _render_markdown(result: SolveResult, generated_utc: str) -> str:
     cfg = result.config
     s1, s2, s3, s4 = result.stage1, result.stage2, result.stage3, result.stage4
     lines: List[str] = [
@@ -124,7 +191,7 @@ def _render_markdown(result: SolveResult) -> str:
         "",
         f"- **Problem ID:** `{cfg.problem.id}`",
         f"- **Domain:** {cfg.problem.domain}",
-        f"- **Generated (UTC):** `{_utc_now()}`",
+        f"- **Generated (UTC):** `{generated_utc}`",
         f"- **Config SHA-256:** `{result.config_sha256}`",
         f"- **Result SHA-256:** `{result.result_sha256()}`",
         f"- **Overall Acceptance:** `{'PASS' if result.all_criteria_passed else 'FAIL'}`",
@@ -198,8 +265,8 @@ def _render_markdown(result: SolveResult) -> str:
     lines.append("### Stage 4 — GENESIS Online Emergence Supervisor (C1 ∩ C2)")
     if s4.enabled:
         lines.extend([
-            f"- **Online Detection (`{s4.stream_source}`):** Status `{s4.status}`, archetype `{s4.archetype}`, detected at step `{s4.detected_at_step}` (before stabilization: `{s4.detected_before_stabilization}`, timed out: `{s4.timed_out}`).",
-            f"- **Dual Compression + Invariance Scores:** Operational LZMA MDL `C1 = {s4.c1_score:.4f}` (`{s4.mdl_bits:.1f} bits`), 7D topological coherence `C2 = {s4.c2_score:.4f}`.",
+            f"- **Online Detection (`{s4.stream_source}`):** Status `{s4.status}`, archetype `{s4.archetype}`, detected at step `{s4.detected_at_step}` (before stabilization: `{s4.detected_before_stabilization}`, timed out: `{s4.timed_out}`, S3 turns observed: `{s4.s3_governance_turns}`).",
+            f"- **Dual Compression + Invariance Scores:** Operational LZMA2 MDL `C1 = {s4.c1_score:.4f}` (`{s4.mdl_bits:.1f} bits`), 7D topological coherence `C2 = {s4.c2_score:.4f}`.",
             f"- **Cross-Substrate & Falsifiability:** Cross-substrate validated = `{s4.cross_substrate_validated}` (`C2_cross = {s4.cross_substrate_c2:.4f}`), white-noise null control rejected = `{s4.noise_rejected}`.",
         ])
     else:
@@ -240,35 +307,50 @@ def write_dossier(
     write_provenance: bool = True,
 ) -> Dict[str, str]:
     output_dir.mkdir(parents=True, exist_ok=True)
+    generated_utc = _utc_now()
     written: Dict[str, str] = {}
 
     if write_markdown:
         md_path = output_dir / "report.md"
-        md_path.write_text(_render_markdown(result), encoding="utf-8")
+        md_path.write_text(_render_markdown(result, generated_utc), encoding="utf-8")
         written["report_md"] = str(md_path)
 
     if write_json:
         json_path = output_dir / "results.json"
         json_path.write_text(
-            json.dumps(_build_json_payload(result), indent=2, ensure_ascii=False),
+            json.dumps(_build_json_payload(result, generated_utc), indent=2, ensure_ascii=False),
             encoding="utf-8",
         )
         written["results_json"] = str(json_path)
 
     if write_provenance:
         prov_path = output_dir / "provenance.jsonl"
-        entry = {
-            "timestamp_utc": _utc_now(),
+        prev_hash = _GENESIS_PREV_HASH
+        if prov_path.is_file():
+            existing = [ln for ln in prov_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+            if existing:
+                try:
+                    last = json.loads(existing[-1])
+                    if isinstance(last, dict) and isinstance(last.get("entry_sha256"), str):
+                        prev_hash = last["entry_sha256"]
+                except json.JSONDecodeError:
+                    pass
+        entry: Dict[str, Any] = {
+            "timestamp_utc": generated_utc,
             "problem_id": result.config.problem.id,
             "config_sha256": result.config_sha256,
             "result_sha256": result.result_sha256(),
             "all_criteria_passed": result.all_criteria_passed,
-            "stratacog_version": "0.1.0",
+            "stratacog_version": "0.2.0",
             "numpy_version": np.__version__,
             "python_version": platform.python_version(),
+            "prev_entry_sha256": prev_hash,
         }
+        entry["entry_sha256"] = _compute_entry_hash(entry)
         with prov_path.open("a", encoding="utf-8") as fh:
-            fh.write(json.dumps(entry, ensure_ascii=True) + "\n")
+            fh.write(_canonical_json(entry) + "\n")
+            fh.flush()
+            os.fsync(fh.fileno())
         written["provenance_jsonl"] = str(prov_path)
 
     return written

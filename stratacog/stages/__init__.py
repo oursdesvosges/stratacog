@@ -21,6 +21,8 @@ from stratacog.stages.stage1_memory import (
 )
 from stratacog.stages.stage2_escape import (
     Basin,
+    CallableCliff,
+    CallableObjective,
     CoordinateScaler,
     EnergyEscapeEngine,
     EnergyLandscape,
@@ -33,6 +35,7 @@ from stratacog.stages.stage2_escape import (
     TrappingDetector,
     TrappingStatus,
     build_standard_trap_landscape,
+    extract_pareto_front,
 )
 from stratacog.stages.stage3_sam import (
     AttractorRecord,
@@ -88,6 +91,8 @@ __all__ = [
     "verify_single_signifier_invariant",
     # Stage 2
     "Basin",
+    "CallableCliff",
+    "CallableObjective",
     "CoordinateScaler",
     "EnergyEscapeEngine",
     "EnergyLandscape",
@@ -100,6 +105,7 @@ __all__ = [
     "TrappingDetector",
     "TrappingStatus",
     "build_standard_trap_landscape",
+    "extract_pareto_front",
     # Stage 3
     "AttractorRecord",
     "BehavioralCircuitBreaker",

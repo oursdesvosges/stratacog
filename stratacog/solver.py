@@ -127,6 +127,7 @@ class Stage3Report:
     loops_interrupted: int = 0
     cliffs_blocked: int = 0
     feedback_recharges: int = 0
+    post_feedback_affect_charges: Dict[str, float] = field(default_factory=dict)
 
 
 @dataclass
@@ -145,6 +146,7 @@ class Stage4Report:
     cross_substrate_c2: float = 0.0
     cross_substrate_c1: float = 0.0
     noise_rejected: bool = True
+    s3_governance_turns: int = 0
     primary_trajectory: Optional[np.ndarray] = None
     cross_trajectory: Optional[np.ndarray] = None
     primary_signature: Optional[TopologicalSignature] = None
@@ -243,9 +245,13 @@ def _build_stream_adapter(source: str, params: Dict[str, Any]) -> Any:
             initial_state=tuple(float(v) for v in params.get("initial_state", (0.35, 0.15))),
         )
     if src == "csv":
+        csv_p = params.get("path") or params.get("csv_path")
+        if not csv_p:
+            raise KeyError("CSV stream_params requires 'path' or 'csv_path'.")
         return CSVTrajectoryAdapter(
-            csv_path=params["path"],
+            csv_path=csv_p,
             columns=params.get("columns"),
+            allow_wrap=bool(params.get("allow_wrap", False)),
         )
     raise ValueError(f"Unsupported continuous stream source '{source}'.")
 
@@ -289,7 +295,7 @@ class StrataCogSolver:
         initial_charges = {
             w: round(v, 4)
             for w, v in sorted(pg.word_affect_charge.items())
-            if pg.lexical_registry.get(w) == pg.lexical_registry.get(w) and w in pg.signifier_to_node
+            if w in pg.signifier_to_node
         }
 
         traces: List[PropagationTrace] = []
@@ -393,6 +399,7 @@ class StrataCogSolver:
 
         physical_mode = (s2_cfg.coord_mode == "physical") and bool(vars_list)
         mean_scale = scaler.mean_norm_per_phys() if physical_mode else 1.0
+        phys_scales = scaler.phys_per_norm_scales() if physical_mode else None
 
         basins: List[Basin] = []
         for b in s2_cfg.basins:
@@ -463,7 +470,7 @@ class StrataCogSolver:
             else:
                 vec = np.array(c.vector, dtype=np.float64)
                 center_z = scaler.to_normalized(vec) if physical_mode else vec
-                rad_z = max(0.10, c.threshold_or_radius * mean_scale) if physical_mode else c.threshold_or_radius
+                rad_z = c.threshold_or_radius
                 cliffs.append(
                     PenaltyCliff(
                         kind="ball",
@@ -472,6 +479,7 @@ class StrataCogSolver:
                         margin=c.margin,
                         stiffness=c.stiffness,
                         name=c.name,
+                        axis_scales=phys_scales,
                     )
                 )
 
@@ -726,6 +734,16 @@ class StrataCogSolver:
         loops_int = sum(1 for t in turns if t.loop_interrupted)
         cliffs_blk = sum(1 for t in turns if t.cliff_blocked)
 
+        post_charges = (
+            {
+                w: round(v, 4)
+                for w, v in sorted(pgraph.word_affect_charge.items())
+                if w in pgraph.signifier_to_node
+            }
+            if pgraph is not None
+            else {}
+        )
+
         return Stage3Report(
             enabled=True,
             turns=turns,
@@ -734,6 +752,7 @@ class StrataCogSolver:
             loops_interrupted=loops_int,
             cliffs_blocked=cliffs_blk,
             feedback_recharges=recharges,
+            post_feedback_affect_charges=post_charges,
         )
 
     def _run_stage4(
@@ -770,6 +789,39 @@ class StrataCogSolver:
                 detected_at_step=len(tok_seq),
             )
             detected_before_stab = bif_report.status == "BIFURCATION_DETECTED"
+        elif src == "sam_telemetry":
+            s3_rows = [
+                [t.identity_coherence, t.emotional_volatility, t.threshold_delta, t.affect_damping]
+                for t in s3_report.turns
+            ]
+            if len(s3_rows) >= 16:
+                arr = np.asarray(s3_rows, dtype=np.float64)
+                adapter = ArrayStreamAdapter(arr, allow_wrap=False)
+                bif_report, detected_before_stab, primary_traj = supervisor.observe_stream(
+                    adapter,
+                    max_steps=arr.shape[0],
+                    window_size=min(s4_cfg.window_size, arr.shape[0]),
+                    stride=max(1, min(s4_cfg.stride, arr.shape[0] // 2)),
+                    max_iterations_per_window=s4_cfg.max_iterations,
+                    c1_threshold=s4_cfg.c1_threshold,
+                    c2_threshold=s4_cfg.c2_threshold,
+                )
+            else:
+                # Pad/fallback to minimal trajectory length without fabricating emergence
+                base_arr = np.asarray(s3_rows if s3_rows else [[1.0, 0.0, 0.0, 1.0]], dtype=np.float64)
+                primary_traj = np.repeat(base_arr, max(1, (16 // max(1, len(base_arr))) + 1), axis=0)[:16]
+                c1_empty = compute_c1_mdl_lzma(primary_traj)
+                sig_empty = extract_topological_signature(primary_traj)
+                bif_report = BifurcationReport(
+                    status="TIMEOUT_NO_EMERGENCE",
+                    iterations_used=0,
+                    max_iterations=s4_cfg.max_iterations,
+                    c1_metrics=c1_empty,
+                    c2_score=0.0,
+                    signature=sig_empty,
+                    kernel=None,
+                    timed_out=True,
+                )
         elif src == "coupled_telemetry":
             rows: List[np.ndarray] = []
             if s2_report.enabled and s2_report.escape_result is not None:
@@ -782,17 +834,43 @@ class StrataCogSolver:
             if len(rows) < 32:
                 fallback = LorenzStreamAdapter()
                 rows = [fallback.step() for _ in range(240)]
-            arr = np.vstack(rows)
-            adapter = ArrayStreamAdapter(arr)
-            bif_report, detected_before_stab, primary_traj = supervisor.observe_stream(
-                adapter,
-                max_steps=min(s4_cfg.max_steps, arr.shape[0]),
-                window_size=min(s4_cfg.window_size, arr.shape[0]),
-                stride=s4_cfg.stride,
-                max_iterations_per_window=s4_cfg.max_iterations,
-                c1_threshold=s4_cfg.c1_threshold,
-                c2_threshold=s4_cfg.c2_threshold,
-            )
+                arr = np.vstack(rows)
+                adapter = ArrayStreamAdapter(arr)
+                bif_report, detected_before_stab, primary_traj = supervisor.observe_stream(
+                    adapter,
+                    max_steps=min(s4_cfg.max_steps, arr.shape[0]),
+                    window_size=min(s4_cfg.window_size, arr.shape[0]),
+                    stride=s4_cfg.stride,
+                    max_iterations_per_window=s4_cfg.max_iterations,
+                    c1_threshold=s4_cfg.c1_threshold,
+                    c2_threshold=s4_cfg.c2_threshold,
+                )
+            elif float(s2_report.energy_improvement) <= 1e-4:
+                # Monotone convex convergence without cross-basin improvement over baseline descent is not emergence
+                primary_traj = np.vstack(rows)
+                win_tail = primary_traj[-min(s4_cfg.window_size, primary_traj.shape[0]):]
+                bif_report = BifurcationReport(
+                    status="TIMEOUT_NO_EMERGENCE",
+                    iterations_used=1,
+                    max_iterations=s4_cfg.max_iterations,
+                    c1_metrics=compute_c1_mdl_lzma(win_tail),
+                    c2_score=0.0,
+                    signature=extract_topological_signature(win_tail),
+                    kernel=None,
+                    timed_out=True,
+                )
+            else:
+                arr = np.vstack(rows)
+                adapter = ArrayStreamAdapter(arr)
+                bif_report, detected_before_stab, primary_traj = supervisor.observe_stream(
+                    adapter,
+                    max_steps=min(s4_cfg.max_steps, arr.shape[0]),
+                    window_size=min(s4_cfg.window_size, arr.shape[0]),
+                    stride=s4_cfg.stride,
+                    max_iterations_per_window=s4_cfg.max_iterations,
+                    c1_threshold=s4_cfg.c1_threshold,
+                    c2_threshold=s4_cfg.c2_threshold,
+                )
         else:
             adapter = _build_stream_adapter(src, s4_cfg.stream_params)
             bif_report, detected_before_stab, primary_traj = supervisor.observe_stream(
@@ -866,6 +944,7 @@ class StrataCogSolver:
             cross_substrate_c2=float(cross_val.analogical_coherence_c2) if cross_val is not None else 0.0,
             cross_substrate_c1=float(cross_val.c1_score) if cross_val is not None else 0.0,
             noise_rejected=noise_rejected,
+            s3_governance_turns=len(s3_report.turns) if s3_report.enabled else 0,
             primary_trajectory=primary_traj,
             cross_trajectory=cross_traj,
             primary_signature=bif_report.signature,

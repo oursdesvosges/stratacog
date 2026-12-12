@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+from collections import deque
 from dataclasses import dataclass, field
 from enum import Enum
 import hashlib
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Deque, Dict, List, Optional, Sequence, Tuple
 import numpy as np
 
 
@@ -119,10 +120,10 @@ class GrowthSnapshot:
 
 
 class DualGrowthMonitor:
-    """Tracks dual-edge growth on every insertion and pruning cycle."""
+    """Tracks dual-edge growth on every insertion and pruning cycle with bounded history."""
 
-    def __init__(self) -> None:
-        self.history: List[GrowthSnapshot] = []
+    def __init__(self, max_history: int = 512) -> None:
+        self.history: Deque[GrowthSnapshot] = deque(maxlen=max(16, int(max_history)))
         self._step = 0
 
     def record(
@@ -132,11 +133,29 @@ class DualGrowthMonitor:
         theoretical_unpruned_edges: int,
         pruned_total: int,
     ) -> GrowthSnapshot:
-        self._step += 1
         num_nodes = len(nodes)
         out_degrees = [len(n.outgoing) for n in nodes]
         num_edges = sum(out_degrees)
         max_deg = max(out_degrees) if out_degrees else 0
+        return self.record_counts(
+            event=event,
+            num_nodes=num_nodes,
+            num_edges=num_edges,
+            max_deg=max_deg,
+            theoretical_unpruned_edges=theoretical_unpruned_edges,
+            pruned_total=pruned_total,
+        )
+
+    def record_counts(
+        self,
+        event: str,
+        num_nodes: int,
+        num_edges: int,
+        max_deg: int,
+        theoretical_unpruned_edges: int,
+        pruned_total: int,
+    ) -> GrowthSnapshot:
+        self._step += 1
         avg_deg = num_edges / max(1, num_nodes)
         snap = GrowthSnapshot(
             step=self._step,
@@ -223,6 +242,8 @@ class DualPGraphANELLA:
         }
 
         self._next_node_id = 1
+        self._edge_count = 0
+        self._max_out_degree_seen = 0
         self._theoretical_unpruned_edges = 0
         self._pruned_total = 0
         self._pruned_edges_log: List[Tuple[str, str, str]] = []
@@ -296,10 +317,16 @@ class DualPGraphANELLA:
         evicted = src_node.add_outgoing_edge(edge, max_out_degree=self.max_out_degree)
         if evicted is not None:
             self._pruned_total += 1
+        else:
+            self._edge_count += 1
+        if len(src_node.outgoing) > self._max_out_degree_seen:
+            self._max_out_degree_seen = len(src_node.outgoing)
 
-        self.growth_monitor.record(
+        self.growth_monitor.record_counts(
             event=f"insert:{subj}->{target}",
-            nodes=list(self.nodes.values()),
+            num_nodes=len(self.nodes),
+            num_edges=self._edge_count,
+            max_deg=self._max_out_degree_seen,
             theoretical_unpruned_edges=self._theoretical_unpruned_edges,
             pruned_total=self._pruned_total,
         )
@@ -412,10 +439,14 @@ class DualPGraphANELLA:
                 else:
                     kept.append(edge)
             node.outgoing = kept
+        self._edge_count = max(0, self._edge_count - removed)
+        self._max_out_degree_seen = max((len(n.outgoing) for n in self.nodes.values()), default=0)
         self._pruned_total += removed
-        self.growth_monitor.record(
+        self.growth_monitor.record_counts(
             event=f"prune:{removed}",
-            nodes=list(self.nodes.values()),
+            num_nodes=len(self.nodes),
+            num_edges=self._edge_count,
+            max_deg=self._max_out_degree_seen,
             theoretical_unpruned_edges=self._theoretical_unpruned_edges,
             pruned_total=self._pruned_total,
         )
@@ -476,24 +507,39 @@ class DualPGraphANELLA:
 
 
 def verify_single_signifier_invariant(pgraph: DualPGraphANELLA, anchor_word: Optional[str] = None) -> bool:
-    """Verify the Dual P-Graph strict 1-signifier-per-cell-body invariant non-destructively."""
-    if not pgraph.signifier_to_node:
+    """Verify the Dual P-Graph strict 1-signifier-per-cell-body invariant across nodes and edges."""
+    if not pgraph.signifier_to_node and not pgraph.nodes:
         return True
-    target_word = (
-        anchor_word.strip().lower()
-        if anchor_word and anchor_word.strip().lower() in pgraph.signifier_to_node
-        else next(iter(pgraph.signifier_to_node))
-    )
-    node = pgraph.nodes[pgraph.signifier_to_node[target_word]]
-    intruder = f"__intruder_{node.node_id}__"
-    try:
-        node.add_outgoing_edge(
-            SignifierEdge(node.node_id, node.node_id, intruder, "probe", "est", 0.5),
-            max_out_degree=pgraph.max_out_degree,
-        )
-    except DualTopologyConstraintError:
-        return True
-    return False
+
+    for nid, node in pgraph.nodes.items():
+        sig = node.carried_signifier
+        if not sig or pgraph.signifier_to_node.get(sig) != nid:
+            return False
+        if len(node.outgoing) > pgraph.max_out_degree:
+            return False
+        for edge in node.outgoing:
+            if edge.signifier != sig:
+                return False
+
+    if anchor_word is not None:
+        key = anchor_word.strip().lower()
+        if key not in pgraph.signifier_to_node:
+            return False
+        probe_nodes = [pgraph.nodes[pgraph.signifier_to_node[key]]]
+    else:
+        probe_nodes = list(pgraph.nodes.values())
+
+    for node in probe_nodes:
+        intruder = f"__intruder_{node.node_id}__"
+        try:
+            node.add_outgoing_edge(
+                SignifierEdge(node.node_id, node.node_id, intruder, "probe", "est", 0.5),
+                max_out_degree=pgraph.max_out_degree,
+            )
+            return False
+        except DualTopologyConstraintError:
+            continue
+    return True
 
 
 class GlobalThresholdRegulator:
@@ -740,8 +786,10 @@ class PushdownAttractorStore:
         self.zone_active = int(zone_active)
         self.total_neurons = 3 * self.zone_size
         self.w1 = float(w1)
-        self.w2 = float(w2)
-        self.w3 = float(w3)
+        p_zone = float(self.zone_active) / float(self.zone_size)
+        cov_cap = 0.90 * (p_zone / max(1e-6, 1.0 - p_zone)) * self.w1
+        self.w2 = min(float(w2), cov_cap)
+        self.w3 = min(float(w3), cov_cap)
         self.rng = np.random.default_rng(seed)
 
         self.L = slice(0, self.zone_size)
@@ -760,30 +808,42 @@ class PushdownAttractorStore:
         )
 
         self.symbol_codes: Dict[str, np.ndarray] = {}
-        self._issued_tags: List[np.ndarray] = []
+        self._max_issued_tags = max(128, 2 * self.zone_size)
+        self._issued_tags: Deque[np.ndarray] = deque(maxlen=self._max_issued_tags)
+        self._issued_tags_mat: Optional[np.ndarray] = None
 
         self.r_bottom = self._generate_sparse_tag(max_overlap=0)
         self.current_top_r = self.r_bottom.copy()
 
+    def _register_issued_tag(self, vec: np.ndarray) -> None:
+        cp = vec.copy()
+        self._issued_tags.append(cp)
+        if self._issued_tags_mat is None:
+            self._issued_tags_mat = cp[None, :]
+        elif self._issued_tags_mat.shape[0] >= self._max_issued_tags:
+            self._issued_tags_mat = np.vstack((self._issued_tags_mat[1:], cp[None, :]))
+        else:
+            self._issued_tags_mat = np.vstack((self._issued_tags_mat, cp[None, :]))
+
     def _generate_sparse_tag(self, max_overlap: int = 6) -> np.ndarray:
         best_vec: Optional[np.ndarray] = None
         best_max_ov = self.zone_active + 1
-        for _ in range(40):
+        for _ in range(60):
             idx = self.rng.choice(self.zone_size, size=self.zone_active, replace=False)
             vec = np.zeros(self.zone_size, dtype=np.float64)
             vec[idx] = 1.0
-            if not self._issued_tags:
-                self._issued_tags.append(vec.copy())
+            if self._issued_tags_mat is None:
+                self._register_issued_tag(vec)
                 return vec
-            ov = max(int(np.sum(vec * prev)) for prev in self._issued_tags)
+            ov = int(np.max(self._issued_tags_mat @ vec))
             if ov <= max_overlap:
-                self._issued_tags.append(vec.copy())
+                self._register_issued_tag(vec)
                 return vec
             if ov < best_max_ov:
                 best_max_ov = ov
                 best_vec = vec
         assert best_vec is not None
-        self._issued_tags.append(best_vec.copy())
+        self._register_issued_tag(best_vec)
         return best_vec
 
     def _get_or_create_symbol_code(self, symbol: str) -> np.ndarray:
@@ -819,7 +879,7 @@ class PushdownAttractorStore:
         return float(np.sum(vec_a * vec_b * alive_zone)) / denom
 
     def is_empty(self) -> bool:
-        return self._intact_overlap(self.current_top_r, self.r_bottom, self.R) >= 0.45
+        return self._intact_overlap(self.current_top_r, self.r_bottom, self.R) >= 0.36
 
     def lesion_neurons(self, fraction: float, seed: Optional[int] = None) -> int:
         if not (0.0 <= fraction < 1.0):

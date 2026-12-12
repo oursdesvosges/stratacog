@@ -27,6 +27,7 @@ from stratacog.config import (
     parse_config_dict,
     render_starter_config,
 )
+from stratacog.report import verify_provenance_ledger, write_dossier
 from stratacog.safe_expr import ExpressionSecurityError, SafeExpression
 from stratacog.solver import (
     AcceptanceOutcome,
@@ -39,7 +40,7 @@ from stratacog.solver import (
     TurnTelemetry,
 )
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 __all__ = [
     "__version__",
@@ -78,4 +79,6 @@ __all__ = [
     "load_config",
     "parse_config_dict",
     "render_starter_config",
+    "verify_provenance_ledger",
+    "write_dossier",
 ]

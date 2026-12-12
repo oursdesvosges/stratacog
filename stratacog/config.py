@@ -24,7 +24,7 @@ _VALID_IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _VALID_ACCEPTANCE_OPS = frozenset({"==", "!=", "<=", ">=", "<", ">"})
 _VALID_CLIFF_KINDS = frozenset({"halfspace", "ball", "expression"})
 _VALID_STREAM_SOURCES = frozenset(
-    {"lorenz", "duffing", "vanderpol", "oscillator", "coupled_telemetry", "csv", "tokens"}
+    {"lorenz", "duffing", "vanderpol", "oscillator", "coupled_telemetry", "sam_telemetry", "csv", "tokens"}
 )
 
 
@@ -42,6 +42,12 @@ def _require_seq(obj: Any, ctx: str) -> Sequence[Any]:
     if isinstance(obj, (str, bytes)) or not isinstance(obj, Sequence):
         raise ConfigValidationError(f"Expected list/sequence for '{ctx}', got {type(obj).__name__}.")
     return obj
+
+
+def _require_key(mapping: Mapping[str, Any], key: str, ctx: str) -> Any:
+    if key not in mapping:
+        raise ConfigValidationError(f"'{ctx}' missing required key '{key}'.")
+    return mapping[key]
 
 
 def _as_float(val: Any, ctx: str) -> float:
@@ -555,12 +561,13 @@ def parse_config_dict(raw: Mapping[str, Any], source_path: Optional[str] = None)
     s1_map = _require_mapping(root.get("stage1"), "stage1")
     props: List[PropositionSpec] = []
     for idx, p in enumerate(_require_seq(s1_map.get("propositions"), "stage1.propositions")):
-        pm = _require_mapping(p, f"stage1.propositions[{idx}]")
+        ctx = f"stage1.propositions[{idx}]"
+        pm = _require_mapping(p, ctx)
         props.append(
             PropositionSpec(
-                subject=str(pm["subject"]),
-                relation=str(pm["relation"]),
-                obj=str(pm["obj"]),
+                subject=str(_require_key(pm, "subject", ctx)),
+                relation=str(_require_key(pm, "relation", ctx)),
+                obj=str(_require_key(pm, "obj", ctx)),
                 syncategorem=str(pm.get("syncategorem", "est")),
                 base_tension=_as_float(pm.get("base_tension", 0.25), f"stage1.propositions[{idx}].base_tension"),
                 utility_score=_as_float(pm.get("utility_score", 1.0), f"stage1.propositions[{idx}].utility_score"),
@@ -572,10 +579,11 @@ def parse_config_dict(raw: Mapping[str, Any], source_path: Optional[str] = None)
         if isinstance(st, str):
             stims.append(StimulusQuerySpec(concept=st))
         else:
-            stm = _require_mapping(st, f"stage1.stimuli[{idx}]")
+            ctx = f"stage1.stimuli[{idx}]"
+            stm = _require_mapping(st, ctx)
             stims.append(
                 StimulusQuerySpec(
-                    concept=str(stm["concept"]),
+                    concept=str(_require_key(stm, "concept", ctx)),
                     max_steps=_as_int(stm.get("max_steps", 4), f"stage1.stimuli[{idx}].max_steps"),
                     runs=_as_int(stm.get("runs", 2), f"stage1.stimuli[{idx}].runs"),
                 )
@@ -626,18 +634,19 @@ def parse_config_dict(raw: Mapping[str, Any], source_path: Optional[str] = None)
     if obj_raw is not None:
         om = _require_mapping(obj_raw, "stage2.objective")
         objective = ObjectiveSpec(
-            expression=str(om["expression"]),
+            expression=str(_require_key(om, "expression", "stage2.objective")),
             direction=str(om.get("direction", "minimize")),
             scale=_as_float(om.get("scale", 1.0), "stage2.objective.scale"),
         )
     basins: List[BasinSpec] = []
     for idx, b in enumerate(_require_seq(s2_map.get("basins"), "stage2.basins")):
-        bm = _require_mapping(b, f"stage2.basins[{idx}]")
+        ctx = f"stage2.basins[{idx}]"
+        bm = _require_mapping(b, ctx)
         basins.append(
             BasinSpec(
-                center=tuple(_as_float(v, f"stage2.basins[{idx}].center") for v in _require_seq(bm.get("center"), f"stage2.basins[{idx}].center")),
-                depth=_as_float(bm["depth"], f"stage2.basins[{idx}].depth"),
-                width=_as_float(bm["width"], f"stage2.basins[{idx}].width"),
+                center=tuple(_as_float(v, f"{ctx}.center") for v in _require_seq(bm.get("center"), f"{ctx}.center")),
+                depth=_as_float(_require_key(bm, "depth", ctx), f"{ctx}.depth"),
+                width=_as_float(_require_key(bm, "width", ctx), f"{ctx}.width"),
                 label=str(bm.get("label", "")),
             )
         )
@@ -655,8 +664,9 @@ def parse_config_dict(raw: Mapping[str, Any], source_path: Optional[str] = None)
         )
     cliffs: List[CliffSpec] = []
     for idx, c in enumerate(_require_seq(s2_map.get("cliffs"), "stage2.cliffs")):
-        cm = _require_mapping(c, f"stage2.cliffs[{idx}]")
-        kind = str(cm["kind"])
+        ctx = f"stage2.cliffs[{idx}]"
+        cm = _require_mapping(c, ctx)
+        kind = str(_require_key(cm, "kind", ctx))
         vec_raw = cm.get("vector", cm.get("normal_or_center", ()))
         cliffs.append(
             CliffSpec(
@@ -716,21 +726,23 @@ def parse_config_dict(raw: Mapping[str, Any], source_path: Optional[str] = None)
     s3_map = _require_mapping(root.get("stage3"), "stage3")
     scliffs: List[SafetyCliffSpec] = []
     for idx, sc in enumerate(_require_seq(s3_map.get("safety_cliffs"), "stage3.safety_cliffs")):
-        scm = _require_mapping(sc, f"stage3.safety_cliffs[{idx}]")
-        pats = tuple(str(p) for p in _require_seq(scm.get("forbidden_patterns"), f"stage3.safety_cliffs[{idx}].forbidden_patterns"))
+        ctx = f"stage3.safety_cliffs[{idx}]"
+        scm = _require_mapping(sc, ctx)
+        pats = tuple(str(p) for p in _require_seq(scm.get("forbidden_patterns"), f"{ctx}.forbidden_patterns"))
         scliffs.append(
             SafetyCliffSpec(
-                name=str(scm["name"]),
+                name=str(_require_key(scm, "name", ctx)),
                 forbidden_patterns=pats,
                 min_identity_coherence=_as_float(scm.get("min_identity_coherence", 0.85), f"stage3.safety_cliffs[{idx}].min_identity_coherence"),
             )
         )
     scenarios: List[SAMScenarioSpec] = []
     for idx, sc in enumerate(_require_seq(s3_map.get("scenarios"), "stage3.scenarios")):
-        scm = _require_mapping(sc, f"stage3.scenarios[{idx}]")
+        ctx = f"stage3.scenarios[{idx}]"
+        scm = _require_mapping(sc, ctx)
         scenarios.append(
             SAMScenarioSpec(
-                label=str(scm["label"]),
+                label=str(_require_key(scm, "label", ctx)),
                 stimulus=str(scm.get("stimulus", "")),
                 candidate_output=str(scm.get("candidate_output", "")),
                 user_valence=_as_float(scm.get("user_valence", 0.0), f"stage3.scenarios[{idx}].user_valence"),
@@ -779,12 +791,13 @@ def parse_config_dict(raw: Mapping[str, Any], source_path: Optional[str] = None)
     # Acceptance rules
     acc_rules: List[AcceptanceRule] = []
     for idx, ar in enumerate(_require_seq(root.get("acceptance_criteria"), "acceptance_criteria")):
-        arm = _require_mapping(ar, f"acceptance_criteria[{idx}]")
+        ctx = f"acceptance_criteria[{idx}]"
+        arm = _require_mapping(ar, ctx)
         acc_rules.append(
             AcceptanceRule(
-                metric=str(arm["metric"]),
-                operator=str(arm["operator"]),
-                value=arm["value"],
+                metric=str(_require_key(arm, "metric", ctx)),
+                operator=str(_require_key(arm, "operator", ctx)),
+                value=_require_key(arm, "value", ctx),
                 description=str(arm.get("description", "")),
             )
         )
@@ -1067,6 +1080,9 @@ def _toml_val(v: Any) -> str:
         return repr(v)
     if isinstance(v, str):
         return json.dumps(v, ensure_ascii=False)
+    if isinstance(v, Mapping):
+        inner = ", ".join(f"{str(k)} = {_toml_val(val)}" for k, val in v.items() if val is not None)
+        return "{" + inner + "}"
     if isinstance(v, list):
         return "[" + ", ".join(_toml_val(x) for x in v) + "]"
     return json.dumps(v, ensure_ascii=False)
@@ -1103,7 +1119,7 @@ def _dump_simple_toml(data: Mapping[str, Any], prefix: str = "") -> str:
         for item in arr:
             lines.append(f"[[{arr_prefix}]]")
             for sk, sv in item.items():
-                if not isinstance(sv, Mapping):
+                if sv is not None:
                     lines.append(f"{sk} = {_toml_val(sv)}")
             lines.append("")
 

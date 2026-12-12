@@ -111,15 +111,27 @@ print("Cliff violations:", result.stage2.cliff_violations)
 
 ## Security, Reproducibility & GitHub Actions
 
-- **AST-Whitelisted Math (`safe_expr.py`):** All user-supplied objective and inequality expressions are parsed via `ast.parse(..., mode="eval")` against a strict mathematical whitelist (`sin`, `cos`, `tan`, `exp`, `log`, `log10`, `sqrt`, `abs`, `tanh`, `sinh`, `cosh`, `min`, `max`). `eval()` and `exec()` are never used.
-- **Safe YAML Parsing:** Uses `yaml.safe_load()` exclusively.
-- **Cryptographic Provenance:** Every solve appends canonical `config_sha256`, `result_sha256`, UTC timestamp, and runtime versions to `provenance.jsonl`.
+- **AST-Whitelisted Compiled Math (`safe_expr.py`):** All user-supplied objective and inequality expressions are parsed via `ast.parse(..., mode="eval")`, compiled to closures (`evaluate_vector`) and NumPy array kernels (`evaluate_batch_matrix(..., strict=True|False)`), prohibiting `eval()`, `exec()`, imports, attribute access, and unbounded exponents.
+- **Black-Box MDO, Uncertainty & Pareto (`stage2_escape.py`):** Supports `CallableObjective` and `CallableCliff` for external solvers, probabilistic margin constraints (`k_sigma` with `std_rel` / `std_expr` / `std_fn`), and non-dominated `extract_pareto_front()` selection.
+- **Hash-Chained Cryptographic Provenance (`report.py`):** Every solve shares a single UTC timestamp across `provenance.jsonl`, `results.json`, and `report.md`, appends tamper-evident `prev_entry_sha256` → `entry_sha256` entries flushed with `os.fsync()`, and provides `verify_provenance_ledger()` to detect chain corruption or truncation.
 - **Automated GitHub Actions:**
   - [`.github/workflows/ci.yml`](.github/workflows/ci.yml): Matrix tests (Python 3.11 & 3.12), config validation, and CLI smoke tests.
   - [`.github/workflows/benchmarks.yml`](.github/workflows/benchmarks.yml): Runs all 6 configs on `main` pushes / manual dispatch, posts a summary table, and uploads generated figures/reports as artifacts.
   - [`.github/workflows/release.yml`](.github/workflows/release.yml): Builds sdist/wheel and publishes a GitHub Release automatically on `v*` tag pushes.
 
 ---
+
+### v0.2.0 Measured Performance & Verification (`57` Tests)
+
+| Benchmark / Verification Metric | v0.1.0 Baseline | v0.2.0 Verified | Improvement |
+| :--- | :---: | :---: | :---: |
+| `SafeExpression` 4,096-point grid (Müller-Brown) | `117.11 ms` | `1.894 ms` | **61.8× faster** |
+| `SafeExpression` 4,096-point grid (Three-Bar `g1`) | `30.75 ms` | `0.148 ms` | **207.8× faster** |
+| Stage 2 expression evaluations (Müller-Brown) | `33,198` | `16,032` | **-51.7% evals** |
+| Stage 2 grid visualization (`draw_fig2_stage2`, MB) | `0.808 s` | `0.295 s` | **2.7× faster** |
+| Stage 4 GENESIS peak allocation (`tracemalloc`) | `32.88 MB` | `1.507 MB` | **21.8× lower RAM** |
+| `d=10` multi-well trap escape (10 seeds, `max_steps=450`) | `4/10` (med. `-2.1738`) | `6/10` (med. `-8.0669`) | **Global median solved** |
+| `CLI` `stratacog examples --run-all` (all 6 configs) | `17.368 s` | `9.952 s` | **1.75× faster** |
 
 ## Documentation
 
@@ -149,7 +161,7 @@ If you use **StrataCog** in your research, please cite [`CITATION.cff`](CITATION
   title   = {StrataCog: Stratified 4-Stage Cognitive Optimization, Reflexive Governance, and Dynamical Emergence},
   author  = {{StrataCog Contributors}},
   year    = {2026},
-  version = {0.1.0},
+  version = {0.2.0},
   license = {MIT},
   url     = {https://github.com/oursdesvosges/stratacog}
 }

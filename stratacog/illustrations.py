@@ -114,9 +114,19 @@ def draw_fig0_architecture(result: SolveResult, out_path: Path) -> str:
     ax.text(5.0, 0.68, footer_txt, ha="center", va="center", fontsize=8.3, color="#1e293b", linespacing=1.35)
 
     arrow_kw = dict(arrowstyle="->", lw=1.7, color="#334155")
-    ax.annotate("", xy=(3.48, 4.60), xytext=(3.24, 4.60), arrowprops=arrow_kw)
+    # S2 -> S3 (escaped optimum snapshot fed into SAM)
     ax.annotate("", xy=(6.76, 4.60), xytext=(6.51, 4.60), arrowprops=arrow_kw)
+    # S1 -> S3 (activation vector & traces fed into SAM across lower arc, no fake S1->S2)
+    ax.annotate(
+        "",
+        xy=(6.90, 3.80),
+        xytext=(2.90, 3.80),
+        arrowprops=dict(arrowstyle="->", lw=1.5, color="#0284c7", connectionstyle="arc3,rad=0.14"),
+    )
+    ax.text(3.35, 3.38, "S1 → S3 snapshot", ha="center", va="center", fontsize=7.5, color="#0284c7", fontweight="bold")
+    # S2 -> S4 & S3 -> S4 telemetry into GENESIS
     ax.annotate("", xy=(5.00, 3.12), xytext=(5.00, 3.80), arrowprops=arrow_kw)
+    ax.annotate("", xy=(7.35, 3.12), xytext=(8.10, 3.80), arrowprops=dict(arrowstyle="->", lw=1.4, color="#64748b", ls="--"))
     ax.annotate("", xy=(5.00, 1.15), xytext=(5.00, 1.45), arrowprops=arrow_kw)
 
     # Feedback loop SAM -> Stage 1 curving cleanly above Stage 2
@@ -278,25 +288,12 @@ def draw_fig2_stage2(result: SolveResult, out_path: Path) -> str:
     esc = s2.escape_result
     base = s2.baseline_result
 
-    # 2A: 2D Slice along first 2 dimensions (other dims fixed at escaped optimum)
+    # 2A: Vectorized 2D Slice along first 2 dimensions (other dims fixed at escaped optimum)
     span = scaler.norm_half_span
     z0_grid = np.linspace(-span, span, 64)
     z1_grid = np.linspace(-span, span, 64)
-    Z0, Z1 = np.meshgrid(z0_grid, z1_grid)
-    E_grid = np.zeros_like(Z0)
-    Forb_mask = np.zeros_like(Z0, dtype=bool)
     ref_z = esc.final_state.copy()
-
-    for i in range(Z0.shape[0]):
-        for j in range(Z0.shape[1]):
-            pt = ref_z.copy()
-            pt[0] = Z0[i, j]
-            pt[1] = Z1[i, j]
-            if ls.is_forbidden(pt):
-                Forb_mask[i, j] = True
-                E_grid[i, j] = np.nan
-            else:
-                E_grid[i, j] = ls.energy(pt)
+    E_grid, Forb_mask = ls.evaluate_grid_2d(ref_z, z0_grid, z1_grid)
 
     finite_vals = E_grid[np.isfinite(E_grid)]
     if finite_vals.size > 0:
@@ -308,17 +305,14 @@ def draw_fig2_stage2(result: SolveResult, out_path: Path) -> str:
     else:
         E_plot = np.zeros_like(E_grid)
 
-    # Convert mesh coordinates to physical for readable axis labels
-    X0 = np.zeros_like(Z0)
-    X1 = np.zeros_like(Z1)
-    for i in range(Z0.shape[0]):
-        for j in range(Z0.shape[1]):
-            pt = ref_z.copy()
-            pt[0] = Z0[i, j]
-            pt[1] = Z1[i, j]
-            phys = scaler.to_physical(pt)
-            X0[i, j] = phys[0]
-            X1[i, j] = phys[1]
+    # Vectorized conversion of mesh coordinates to physical axis labels
+    Z0, Z1 = np.meshgrid(z0_grid, z1_grid)
+    z_slice = np.repeat(ref_z[None, :], Z0.size, axis=0)
+    z_slice[:, 0] = Z0.ravel()
+    z_slice[:, 1] = Z1.ravel()
+    phys_slice = scaler.to_physical_batch(z_slice)
+    X0 = phys_slice[:, 0].reshape(Z0.shape)
+    X1 = phys_slice[:, 1].reshape(Z1.shape)
 
     cf = ax1.contourf(X0, X1, E_plot, levels=22, cmap="viridis_r")
     fig.colorbar(cf, ax=ax1, label="Effective Energy E(x)")

@@ -1,18 +1,50 @@
-"""Stage 4: GENESIS (C1 ∩ C2) Online Emergence Supervisor (inspired by Paul Jorion's GENESIS research) & Plug-and-Play Stream Adapters."""
+"""Stage 4: GENESIS (C1 ∩ C2) Online Emergence Supervisor & Plug-and-Play Stream Adapters."""
 
 from __future__ import annotations
 
+from collections import deque
 import csv
 from dataclasses import dataclass
 import hashlib
 import lzma
 import math
 from pathlib import Path
-from typing import Callable, Dict, List, Optional, Protocol, Sequence, Tuple
+from typing import Callable, Deque, Dict, List, Optional, Protocol, Sequence, Tuple
 import numpy as np
 
 
-_LZMA_EMPTY_OVERHEAD = len(lzma.compress(b""))
+_LZMA_FILTERS = [{"id": lzma.FILTER_LZMA2, "dict_size": 4096, "preset": 1}]
+_LZMA_EMPTY_OVERHEAD = len(lzma.compress(b"", format=lzma.FORMAT_RAW, filters=_LZMA_FILTERS))
+
+
+def _canonical_pc1(centered: np.ndarray) -> np.ndarray:
+    """Project centered trajectory onto PC1 cleanly, resolving sigma_1 == sigma_2 degeneracy."""
+    _, s, vt = np.linalg.svd(centered, full_matrices=False)
+    if s.size >= 2 and (float(s[0]) - float(s[1])) <= 1e-5 * max(1e-12, float(s[0])):
+        v2 = vt[:2]
+        axis_cand: Optional[np.ndarray] = None
+        for r in range(centered.shape[0]):
+            proj = v2.T @ (v2 @ centered[r])
+            nrm = float(np.linalg.norm(proj))
+            if nrm > 1e-12:
+                axis_cand = proj / nrm
+                break
+        if axis_cand is not None:
+            return centered @ axis_cand
+    return centered @ vt[0]
+
+
+def _compute_speed_cv(arr: np.ndarray) -> float:
+    """Normalized speed coefficient of variation std(||dx||)/mean(||dx||) along trajectory."""
+    if arr.ndim == 1:
+        arr = arr[:, None]
+    if arr.shape[0] < 4:
+        return 0.0
+    speeds = np.linalg.norm(np.diff(arr, axis=0), axis=1)
+    mean_s = float(np.mean(speeds))
+    if mean_s < 1e-12:
+        return 0.0
+    return float(np.std(speeds) / mean_s)
 
 
 @dataclass(frozen=True)
@@ -118,8 +150,7 @@ def _symbolize_trajectory(window: np.ndarray, n_bins: int = 8) -> bytes:
         raise ValueError("Trajectory window must be finite with at least 8 samples.")
 
     centered = arr - np.mean(arr, axis=0, keepdims=True)
-    _, _, vt = np.linalg.svd(centered, full_matrices=False)
-    pc1 = centered @ vt[0]
+    pc1 = _canonical_pc1(centered)
     std = float(np.std(pc1))
     if std < 1e-12:
         return bytes([0] * arr.shape[0])
@@ -133,7 +164,7 @@ def compute_c1_mdl_lzma(
     n_bins: int = 8,
     seed: int = 17,
 ) -> C1Metrics:
-    """Compute operational C1 (MDL structural compression via LZMA vs shuffled null control)."""
+    """Compute operational C1 (MDL structural compression via low-memory raw LZMA2 vs shuffled null)."""
     if isinstance(data, (bytes, bytearray)):
         stream = bytes(data)
     elif isinstance(data, np.ndarray):
@@ -151,11 +182,11 @@ def compute_c1_mdl_lzma(
     if len(stream) < 8:
         raise ValueError("Input stream must contain at least 8 symbols.")
 
-    comp_raw = lzma.compress(stream, preset=3)
+    comp_raw = lzma.compress(stream, format=lzma.FORMAT_RAW, filters=_LZMA_FILTERS)
     rng = np.random.default_rng(seed)
     arr_b = np.frombuffer(stream, dtype=np.uint8).copy()
     rng.shuffle(arr_b)
-    comp_shuf = lzma.compress(arr_b.tobytes(), preset=3)
+    comp_shuf = lzma.compress(arr_b.tobytes(), format=lzma.FORMAT_RAW, filters=_LZMA_FILTERS)
 
     payload_raw = max(1, len(comp_raw) - _LZMA_EMPTY_OVERHEAD)
     payload_shuf = max(1, len(comp_shuf) - _LZMA_EMPTY_OVERHEAD)
@@ -172,8 +203,7 @@ def compute_c1_mdl_lzma(
     )
 
 
-def extract_topological_signature(window: np.ndarray, lag: int = 1) -> TopologicalSignature:
-    """Extract a scale-, coordinate-, and sign-flip-invariant 7D topological signature."""
+def _quadrant_transition_matrix(window: np.ndarray, lag: int = 1) -> Tuple[TopologicalSignature, np.ndarray]:
     arr = np.asarray(window, dtype=np.float64)
     if arr.ndim == 1:
         arr = arr[:, None]
@@ -181,11 +211,11 @@ def extract_topological_signature(window: np.ndarray, lag: int = 1) -> Topologic
         raise ValueError("Window must be finite with >= 16 rows.")
 
     centered = arr - np.mean(arr, axis=0, keepdims=True)
-    _, _, vt = np.linalg.svd(centered, full_matrices=False)
-    pc1 = centered @ vt[0]
+    pc1 = _canonical_pc1(centered)
     std1 = float(np.std(pc1))
     if std1 < 1e-12:
-        return TopologicalSignature(1.0, 1.0, 1.0, 0.0, 1.0, 1.0, 0.0)
+        sig = TopologicalSignature(1.0, 1.0, 1.0, 0.0, 1.0, 1.0, 0.0)
+        return sig, np.zeros((4, 4), dtype=np.float64)
     u = pc1 / std1
 
     step_lag = max(1, int(lag))
@@ -206,8 +236,8 @@ def extract_topological_signature(window: np.ndarray, lag: int = 1) -> Topologic
     for q0, q1 in zip(quads[:-1], quads[1:]):
         counts[q0, q1] += 1.0
     total_trans = float(np.sum(counts))
+    P = counts / total_trans if total_trans > 0.0 else np.zeros((4, 4), dtype=np.float64)
     if total_trans > 0.0:
-        P = counts / total_trans
         P_off = P.copy()
         np.fill_diagonal(P_off, 0.0)
         off_norm = float(np.linalg.norm(P_off))
@@ -244,7 +274,7 @@ def extract_topological_signature(window: np.ndarray, lag: int = 1) -> Topologic
                 best_acf = c
 
     outer_mass = float(np.mean(np.abs(u) > 0.35))
-    return TopologicalSignature(
+    sig = TopologicalSignature(
         lobe_persistence=max(0.0, min(1.0, lobe_persistence)),
         bistable_balance=max(0.0, min(1.0, bistable_balance)),
         quadrant_persistence=max(0.0, min(1.0, quadrant_persistence)),
@@ -253,6 +283,39 @@ def extract_topological_signature(window: np.ndarray, lag: int = 1) -> Topologic
         spectral_coherence=max(0.0, min(1.0, best_acf)),
         outer_mass=max(0.0, min(1.0, outer_mass)),
     )
+    return sig, P
+
+
+def extract_topological_signature(window: np.ndarray, lag: int = 1) -> TopologicalSignature:
+    """Extract a scale-, coordinate-, and sign-flip-invariant 7D topological signature."""
+    sig, _ = _quadrant_transition_matrix(window, lag=lag)
+    return sig
+
+
+def _build_dynamic_transition_rules(
+    arch: str,
+    trans_mat: np.ndarray,
+    is_token_stream: bool,
+) -> Tuple[str, ...]:
+    if is_token_stream:
+        return (
+            f"{arch}: TOKEN_INIT --(ngram_mdl)--> PATTERN_LOCK",
+            f"{arch}: PATTERN_LOCK --(cycle_repeat)--> GRAMMAR_REGIME",
+        )
+    off = trans_mat.copy()
+    np.fill_diagonal(off, 0.0)
+    flat_idx = np.argsort(off.ravel())[::-1]
+    rules: List[str] = []
+    q_labels = ("NEG_DEC", "NEG_INC", "POS_DEC", "POS_INC")
+    for idx in flat_idx:
+        p = float(off.ravel()[idx])
+        if p <= 0.0 or len(rules) >= 3:
+            break
+        r, c = divmod(int(idx), 4)
+        rules.append(f"{arch}: {q_labels[r]} --(p={p:.3f})--> {q_labels[c]}")
+    if not rules:
+        rules.append(f"{arch}: STEADY_ATTRACTOR --(self=1.000)--> STEADY_ATTRACTOR")
+    return tuple(rules)
 
 
 def compute_c2_analogical_coherence(
@@ -296,7 +359,7 @@ class StreamAdapter(Protocol):
 
 
 class LorenzStreamAdapter:
-    """Plug-and-play Lorenz chaotic bistable attractor integrated with RK4."""
+    """Plug-and-play Lorenz chaotic bistable attractor integrated with RK4 (bounded history)."""
 
     def __init__(
         self,
@@ -312,7 +375,7 @@ class LorenzStreamAdapter:
         self.dt = float(dt)
         self.state = np.array(initial_state, dtype=np.float64)
         self._step_count = 0
-        self._history: List[np.ndarray] = []
+        self._history: Deque[np.ndarray] = deque(maxlen=1400)
 
     @property
     def step_count(self) -> int:
@@ -342,9 +405,9 @@ class LorenzStreamAdapter:
         return self.state.copy()
 
     def is_stabilized(self) -> bool:
-        if self._step_count < 1200:
+        if self._step_count < 1200 or len(self._history) < 400:
             return False
-        arr = np.vstack(self._history)
+        arr = np.vstack(tuple(self._history))
         m_prev = np.mean(arr[:-200], axis=0)
         m_curr = np.mean(arr, axis=0)
         v_prev = np.var(arr[:-200], axis=0)
@@ -482,9 +545,14 @@ class NonlinearOscillatorAdapter:
 
 
 class ArrayStreamAdapter:
-    """Adapts a pre-recorded (T, D) numpy array into a streaming source."""
+    """Adapts a pre-recorded (T, D) numpy array into a stream (non-wrapping by default)."""
 
-    def __init__(self, trajectory: np.ndarray, stabilize_after: Optional[int] = None) -> None:
+    def __init__(
+        self,
+        trajectory: np.ndarray,
+        stabilize_after: Optional[int] = None,
+        allow_wrap: bool = False,
+    ) -> None:
         arr = np.asarray(trajectory, dtype=np.float64)
         if arr.ndim == 1:
             arr = arr[:, None]
@@ -492,13 +560,20 @@ class ArrayStreamAdapter:
             raise ValueError("Trajectory must be finite with >= 16 rows.")
         self.data = arr
         self._idx = 0
+        self.allow_wrap = bool(allow_wrap)
         self._stabilize_after = stabilize_after if stabilize_after is not None else max(16, int(0.8 * arr.shape[0]))
 
     @property
     def step_count(self) -> int:
         return self._idx
 
+    @property
+    def exhausted(self) -> bool:
+        return (not self.allow_wrap) and (self._idx >= self.data.shape[0])
+
     def step(self) -> np.ndarray:
+        if not self.allow_wrap and self._idx >= self.data.shape[0]:
+            raise StopIteration("ArrayStreamAdapter stream exhausted (allow_wrap=False).")
         pt = self.data[self._idx % self.data.shape[0]]
         self._idx += 1
         return pt.copy()
@@ -510,7 +585,12 @@ class ArrayStreamAdapter:
 class CSVTrajectoryAdapter(ArrayStreamAdapter):
     """Loads numeric trajectory columns from a CSV file for Stage 4 monitoring."""
 
-    def __init__(self, csv_path: str | Path, columns: Optional[Sequence[str]] = None) -> None:
+    def __init__(
+        self,
+        csv_path: str | Path,
+        columns: Optional[Sequence[str]] = None,
+        allow_wrap: bool = False,
+    ) -> None:
         p = Path(csv_path)
         if not p.is_file():
             raise FileNotFoundError(f"CSV trajectory file not found: {p}")
@@ -522,7 +602,7 @@ class CSVTrajectoryAdapter(ArrayStreamAdapter):
             rows: List[List[float]] = []
             for row in reader:
                 rows.append([float(row[c]) for c in cols])
-        super().__init__(np.array(rows, dtype=np.float64))
+        super().__init__(np.array(rows, dtype=np.float64), allow_wrap=allow_wrap)
 
 
 class LLMTokenStreamAdapter:
@@ -556,7 +636,7 @@ class LLMTokenStreamAdapter:
 
 
 class GenesisEmergenceSupervisor:
-    """Online recursive bifurcation detector computing C1 ∩ C2 with strict timeout budget."""
+    """Online recursive bifurcation detector computing C1 ∩ C2 with strict timeout & innovation checks."""
 
     def __init__(self, priors: Optional[GenesisPriors] = None) -> None:
         self.priors = priors or GenesisPriors()
@@ -577,12 +657,20 @@ class GenesisEmergenceSupervisor:
 
         current_window = np.asarray(window, dtype=np.float64)
         best_c1 = compute_c1_mdl_lzma(token_stream if token_stream is not None else current_window)
-        best_sig = extract_topological_signature(current_window, lag=1)
+        best_sig, best_trans = _quadrant_transition_matrix(current_window, lag=1)
         best_c2, best_arch = compute_c2_analogical_coherence(best_sig)
 
         bin_schedule = (8, 6, 10, 5, 12, 4)
         lag_schedule = (1, 2, 3, 4)
         iterations_used = 0
+
+        # Check innovation compressibility for continuous streams to reject stochastic AR(1)/random walks
+        innov_c1_ok = True
+        if token_stream is None and current_window.shape[0] >= 12:
+            diffs = np.diff(current_window, axis=0)
+            if float(np.std(diffs)) > 1e-12:
+                innov_c1 = compute_c1_mdl_lzma(diffs, n_bins=8, seed=17).score_c1
+                innov_c1_ok = innov_c1 >= 0.14
 
         for it in range(1, max_iterations + 1):
             iterations_used = it
@@ -594,31 +682,36 @@ class GenesisEmergenceSupervisor:
                 n_bins=n_bins,
                 seed=17 + it,
             )
-            sig = extract_topological_signature(current_window, lag=lag)
+            sig, trans = _quadrant_transition_matrix(current_window, lag=lag)
             c2_val, arch = compute_c2_analogical_coherence(sig)
 
             if (c1_m.score_c1 + c2_val) > (best_c1.score_c1 + best_c2):
-                best_c1, best_sig, best_c2, best_arch = c1_m, sig, c2_val, arch
+                best_c1, best_sig, best_trans, best_c2, best_arch = c1_m, sig, trans, c2_val, arch
 
             if env_feedback_fn is not None:
                 updated = env_feedback_fn(it, best_c1.score_c1, best_c2)
                 if updated is not None:
                     current_window = np.asarray(updated, dtype=np.float64)
+                    if token_stream is None and current_window.shape[0] >= 12:
+                        diffs = np.diff(current_window, axis=0)
+                        if float(np.std(diffs)) > 1e-12:
+                            innov_c1_ok = compute_c1_mdl_lzma(diffs, n_bins=8, seed=17).score_c1 >= 0.14
 
-            if best_c1.score_c1 >= c1_threshold and best_c2 >= c2_threshold:
+            if best_c1.score_c1 >= c1_threshold and best_c2 >= c2_threshold and innov_c1_ok:
+                arch_name = best_arch if token_stream is None else "structured_token_grammar"
+                speed_cv = _compute_speed_cv(current_window)
                 kernel = SymbolicKernel(
-                    archetype=best_arch if token_stream is None else "structured_token_grammar",
+                    archetype=arch_name,
                     num_regimes=4 if best_sig.rotational_circulation >= 0.28 else 2,
-                    transition_rules=(
-                        "LOBE_A --(rotational_flow)--> SADDLE_TRANSIT",
-                        "SADDLE_TRANSIT --(bistable_switch)--> LOBE_B",
-                        "LOBE_B --(feedback_cycle)--> LOBE_A",
+                    transition_rules=_build_dynamic_transition_rules(
+                        arch_name, best_trans, is_token_stream=(token_stream is not None)
                     ),
                     predicted_topology={
                         "bistable_lobes": best_sig.outer_mass > 0.55 and best_sig.bistable_balance > 0.35,
                         "rotational_circulation": round(best_sig.rotational_circulation, 4),
                         "lobe_persistence": round(best_sig.lobe_persistence, 4),
                         "transition_predictability": round(best_sig.transition_predictability, 4),
+                        "speed_cv": round(speed_cv, 4),
                     },
                     signature_vector=best_sig.as_vector(),
                     c1_score=best_c1.score_c1,
@@ -663,6 +756,8 @@ class GenesisEmergenceSupervisor:
         last_report: Optional[BifurcationReport] = None
 
         for _ in range(max_steps):
+            if getattr(adapter, "exhausted", False):
+                break
             pt = adapter.step()
             buffer.append(pt)
             if len(buffer) >= window_size and (adapter.step_count % stride == 0):
@@ -714,6 +809,14 @@ class GenesisEmergenceSupervisor:
         else:
             failed.append("mdl_compressibility_c1")
 
+        # Require innovation compressibility on second substrate as well
+        arr2 = np.asarray(second_substrate_window, dtype=np.float64)
+        if arr2.ndim == 2 and arr2.shape[0] >= 12:
+            diffs2 = np.diff(arr2, axis=0)
+            if float(np.std(diffs2)) > 1e-12:
+                if compute_c1_mdl_lzma(diffs2, n_bins=8, seed=17).score_c1 < 0.14:
+                    failed.append("innovation_compressibility")
+
         if sig2.rotational_circulation >= 0.28:
             matched.append("rotational_circulation")
         else:
@@ -729,6 +832,15 @@ class GenesisEmergenceSupervisor:
                 matched.append("bistable_lobe_structure")
             else:
                 failed.append("bistable_lobe_structure")
+
+        # Chaotic / multi-well bistable attractors must not match trivial uniform-loop harmonic sines
+        ref_speed_cv = float(kernel.predicted_topology.get("speed_cv", 0.0))
+        ref_circ = float(kernel.predicted_topology.get("rotational_circulation", 1.0))
+        if ref_circ < 0.85 and ref_speed_cv >= 0.30:
+            if _compute_speed_cv(arr2) >= 0.30 or sig2.rotational_circulation < 0.88:
+                matched.append("nonlinear_bistable_modulation")
+            else:
+                failed.append("nonlinear_bistable_modulation")
 
         return CrossSubstrateValidation(
             validated=(len(failed) == 0),
