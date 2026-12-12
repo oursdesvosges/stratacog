@@ -1,0 +1,63 @@
+name: Benchmarks
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  benchmarks:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install stratacog
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e .
+
+      - name: Run all 6 domain & published benchmarks
+        run: stratacog examples --run-all --output-root ./benchmark_artifacts
+
+      - name: Write GitHub Step Summary
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          root = Path("benchmark_artifacts")
+          lines = [
+              "## StrataCog Benchmark & Domain Verification Summary",
+              "",
+              "| Problem ID | Passed | Stage 2 Violations | Stage 2 Obj | Stage 4 C1 | Stage 4 C2 | Cross-Substrate |",
+              "| :--- | :---: | :---: | ---: | ---: | ---: | :---: |",
+          ]
+          for res_file in sorted(root.glob("*/results.json")):
+              data = json.loads(res_file.read_text(encoding="utf-8"))
+              m = data["metrics"]
+              obj = m.get("stage2.objective_escaped")
+              obj_str = f"{obj:.4f}" if isinstance(obj, (int, float)) else "-"
+              lines.append(
+                  f"| `{data['problem']['id']}` | {'PASS' if data['all_criteria_passed'] else 'FAIL'} | "
+                  f"{m.get('stage2.cliff_violations')} | {obj_str} | "
+                  f"{m.get('stage4.c1_score')} | {m.get('stage4.c2_score')} | "
+                  f"{m.get('stage4.cross_substrate_validated')} |"
+              )
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as fh:
+              fh.write("\n".join(lines) + "\n")
+          PY
+
+      - name: Upload figures, reports, and provenance artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: stratacog-benchmark-artifacts
+          path: benchmark_artifacts/
+          retention-days: 30

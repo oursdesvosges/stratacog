@@ -4,7 +4,8 @@
 
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![CI](https://github.com/<your-username>/stratacog/actions/workflows/ci.yml/badge.svg)](https://github.com/<your-username>/stratacog/actions/workflows/ci.yml)
+[![CI](https://github.com/oursdesvosges/stratacog/actions/workflows/ci.yml/badge.svg)](https://github.com/oursdesvosges/stratacog/actions/workflows/ci.yml)
+[![Benchmarks](https://github.com/oursdesvosges/stratacog/actions/workflows/benchmarks.yml/badge.svg)](https://github.com/oursdesvosges/stratacog/actions/workflows/benchmarks.yml)
 
 **StrataCog** is an independent, zero-boilerplate Python framework that solves non-convex constrained optimization, fault-tolerant causal routing, autonomous safety governance, and online regime-transition discovery from a **single declarative YAML, TOML, or JSON configuration file** — automatically generating **5 diagnostic Matplotlib figures**, a **Markdown report (`report.md`)**, **structured metrics (`results.json`)**, and an **append-only SHA-256 provenance ledger (`provenance.jsonl`)**.
 
@@ -56,7 +57,7 @@ StrataCog is validated directly against classic published optimization and struc
 ## Installation & Quickstart
 
 ```bash
-git clone https://github.com/<your-username>/stratacog.git
+git clone https://github.com/oursdesvosges/stratacog.git
 cd stratacog
 pip install -e ".[dev]"
 ```
@@ -108,11 +109,15 @@ print("Cliff violations:", result.stage2.cliff_violations)
 
 ---
 
-## Security & Reproducibility
+## Security, Reproducibility & GitHub Actions
 
 - **AST-Whitelisted Math (`safe_expr.py`):** All user-supplied objective and inequality expressions are parsed via `ast.parse(..., mode="eval")` against a strict mathematical whitelist (`sin`, `cos`, `tan`, `exp`, `log`, `log10`, `sqrt`, `abs`, `tanh`, `sinh`, `cosh`, `min`, `max`). `eval()` and `exec()` are never used.
 - **Safe YAML Parsing:** Uses `yaml.safe_load()` exclusively.
 - **Cryptographic Provenance:** Every solve appends canonical `config_sha256`, `result_sha256`, UTC timestamp, and runtime versions to `provenance.jsonl`.
+- **Automated GitHub Actions:**
+  - [`.github/workflows/ci.yml`](.github/workflows/ci.yml): Matrix tests (Python 3.11 & 3.12), config validation, and CLI smoke tests.
+  - [`.github/workflows/benchmarks.yml`](.github/workflows/benchmarks.yml): Runs all 6 configs on `main` pushes / manual dispatch, posts a summary table, and uploads generated figures/reports as artifacts.
+  - [`.github/workflows/release.yml`](.github/workflows/release.yml): Builds sdist/wheel and publishes a GitHub Release automatically on `v*` tag pushes.
 
 ---
 
@@ -134,7 +139,7 @@ If you use **StrataCog** in your research, please cite [`CITATION.cff`](CITATION
   year    = {2026},
   version = {0.1.0},
   license = {MIT},
-  url     = {https://github.com/<your-username>/stratacog}
+  url     = {https://github.com/oursdesvosges/stratacog}
 }
 ```
 

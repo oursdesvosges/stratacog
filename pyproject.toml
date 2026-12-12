@@ -43,10 +43,10 @@ dev = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/<your-username>/stratacog"
-Repository = "https://github.com/<your-username>/stratacog"
-Documentation = "https://github.com/<your-username>/stratacog/blob/main/docs/DEEP_UNDERSTANDING.md"
-Issues = "https://github.com/<your-username>/stratacog/issues"
+Homepage = "https://github.com/oursdesvosges/stratacog"
+Repository = "https://github.com/oursdesvosges/stratacog"
+Documentation = "https://github.com/oursdesvosges/stratacog/blob/main/docs/DEEP_UNDERSTANDING.md"
+Issues = "https://github.com/oursdesvosges/stratacog/issues"
 
 [project.scripts]
 stratacog = "stratacog.__main__:main"

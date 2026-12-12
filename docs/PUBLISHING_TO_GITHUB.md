@@ -1,43 +1,22 @@
 # Publishing StrataCog to GitHub
 
-Your local repository at `stratacog_repo/` is already initialized on branch `main`, verified (`44/44` tests passing), clean of host-specific paths or caches, and tagged `v0.1.0`.
+Your local repository is initialized on branch `main`, verified (`44/44` tests passing), configured with remote `origin` pointing to `https://github.com/oursdesvosges/stratacog.git`, and tagged `v0.1.0`.
 
-## 1. Create an Empty GitHub Repository
+## 1. Create the Empty GitHub Repository
 
-1. Sign in to GitHub and create a new repository named **`stratacog`** (under your user or organization).
-2. Leave **"Add a README"**, **".gitignore"**, and **"Choose a license"** **unchecked** (they are already committed locally).
+1. Open [https://github.com/new](https://github.com/new) while signed into **`oursdesvosges`**.
+2. Set **Repository name** to **`stratacog`**.
+3. Leave **"Add a README"**, **".gitignore"**, and **"Choose a license"** **unchecked** (they are already committed locally).
+4. Click **Create repository**.
 
-## 2. Update Placeholder URLs (Optional)
+## 2. Push `main` and Tag `v0.1.0`
 
-Before or after pushing, replace `<your-username>` with your actual GitHub handle in:
-- `pyproject.toml`
-- `CITATION.cff`
-- `CONTRIBUTING.md`
-- `README.md`
-
-If you edit them, commit the update:
 ```bash
-git add pyproject.toml CITATION.cff CONTRIBUTING.md README.md
-git commit -m "chore: set GitHub repository URLs"
-```
-
-## 3. Attach Remote & Push `main` + Tag `v0.1.0`
-
-Using SSH (recommended):
-```bash
-git remote add origin git@github.com:<your-username>/stratacog.git
 git push -u origin main
 git push origin v0.1.0
 ```
 
-Or using HTTPS:
-```bash
-git remote add origin https://github.com/<your-username>/stratacog.git
-git push -u origin main
-git push origin v0.1.0
-```
-
-## 4. Verify CI & Publish GitHub Release
-
-1. Open the **Actions** tab on GitHub and confirm the `CI` workflow passes on Python `3.11` and `3.12`.
-2. Open **Releases → Draft a new release**, select tag `v0.1.0`, set title `StrataCog v0.1.0`, paste the notes from `CHANGELOG.md`, and click **Publish release**.
+Pushing `main` and `v0.1.0` automatically triggers all three GitHub Actions workflows:
+1. **`CI`** (`.github/workflows/ci.yml`) — runs `pytest` on Python `3.11` and `3.12`, validates all 6 configs, and runs CLI smoke tests.
+2. **`Benchmarks`** (`.github/workflows/benchmarks.yml`) — runs all 6 configurations, writes a Markdown benchmark summary table to the workflow summary, and uploads all generated PNGs, `report.md`, `results.json`, and `provenance.jsonl` as downloadable artifacts.
+3. **`Release`** (`.github/workflows/release.yml`) — builds the Python wheel & sdist and publishes the **`StrataCog v0.1.0`** GitHub Release automatically when tag `v0.1.0` is pushed.

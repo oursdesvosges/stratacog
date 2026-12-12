@@ -5,7 +5,7 @@ Thank you for your interest in contributing to **StrataCog**!
 ## Development Setup
 
 ```bash
-git clone https://github.com/<your-username>/stratacog.git
+git clone https://github.com/oursdesvosges/stratacog.git
 cd stratacog
 python -m venv .venv
 source .venv/bin/activate
