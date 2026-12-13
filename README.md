@@ -136,6 +136,7 @@ print("Cliff violations:", result.stage2.cliff_violations)
 
 ## Documentation
 
+- [**Motivation, Vision & Design Philosophy**](docs/MOTIVATION.md) ([**Executive 3-Page PDF**](docs/MOTIVATION.pdf)) — Why StrataCog was created, Paul Jorion's theoretical lineage, head-to-head empirical benchmarks, and ecosystem vision alongside `BoTorch/Ax MOBO` and nuclear `SIL-3` hardware loops.
 - [**Deep Algorithmic Mechanisms & Baseline Benchmarks**](docs/MECHANISMS_AND_BENCHMARKS.md) ([**PDF**](docs/MECHANISMS_AND_BENCHMARKS.pdf)) — Equations, `Stage 1–4` internals, head-to-head empirical benchmarks vs. SciPy optimizers (`L-BFGS-B`, `SLSQP`, `COBYLA`, `Basin-Hopping`, `Dual Annealing`, `Differential Evolution`), and capability trade-offs vs. `BoTorch/Ax MOBO`, `DOORS`, and unconstrained AI agents.
 - [**Internal Review & Nuclear V-Cycle Assurance**](docs/INTERNAL_REVIEW_VCYCLE_ASSURANCE.md) ([**PDF**](docs/INTERNAL_REVIEW_VCYCLE_ASSURANCE.pdf)) — Why StrataCog functions as a cryptographically verifiable internal gatekeeper (`CDR -> PDR -> FDR -> Frozen ORR`) for `ASNR / BASE / TÜV` licensing, backed by verified Renaissance Fusion & Proxima Fusion benchmarks.
 - [**Deep Understanding & Problem Formulation Cookbook**](docs/DEEP_UNDERSTANDING.md) ([**PDF**](docs/DEEP_UNDERSTANDING.pdf)) — Complete mathematical derivations, Paul Jorion's theoretical lineage, closed-loop feedback diagrams, and guide to modeling new domains.
