@@ -134,6 +134,52 @@ print("Cliff violations:", result.stage2.cliff_violations)
 | `d=10` multi-well trap escape (10 seeds, `max_steps=450`) | `4/10` (med. `-2.1738`) | `6/10` (med. `-8.0669`) | **Global median solved** |
 | `CLI` `stratacog examples --run-all` (all 6 configs) | `17.368 s` | `9.952 s` | **1.75× faster** |
 
+---
+
+## Motivation, Honest Limits & Improvement Roadmap
+
+### Motivation of This Attempt
+
+StrataCog and its V-cycle engineering campaigns were built to bridge a widening gap in high-stakes systems engineering (see [`docs/MOTIVATION.md`](docs/MOTIVATION.md)): uniting non-convex constrained optimization (`cliff_violations == 0` with `k_sigma` probabilistic safety cliffs), read-only reflexive governance (`SAM C2`), emergence monitoring (`GENESIS`), and tamper-evident V-cycle configuration management (`provenance.jsonl` SHA-256 WORM ledgers and full-history `SUSPECT` VCRM closure auditing) inside a reproducible declarative pipeline. A secondary goal of our fusion reactor gate campaigns was to stress-test how far automated V-cycle dossier generation and surrogate-coupled gate checking can scale across complex multi-physics engineering programs.
+
+### Honest Limits of This Method
+
+There is a sharp boundary between **software governance** and **engineering proof**: StrataCog is **strong as a systems-engineering governance, traceability, and workflow-scaffolding harness**, but **not a substitute for first-principles physics, qualified structural/nuclear safety substantiation, or independent cross-concept techno-economic ranking**.
+
+1. **0D Surrogate Collapse & Missing First-Principles Physics:**
+   - Parametric 0D power-law and exponential scaling models omit MHD equilibria (Grad-Shafranov / VMEC / DESC), confinement scaling, radiation power losses (the primary viability bottleneck for $\text{D}\text{-}{}^3\text{He}$ and $\text{p}\text{-}{}^{11}\text{B}$ fuels), disruptions/kinetic instabilities, and 3D port-streaming neutronics.
+   - Internal auditing against 3D OpenMC/FEM revealed severe 0D-vs-3D cliffs when uncalibrated surrogates are used: up to **112×** coil nuclear heating underestimation, **40.7×** vacuum-vessel DPA underestimation, and **3.07×** coil von Mises stress underestimation — alongside Monte Carlo zero-tally blind spots when particle history counts are too low.
+2. **Self-Fulfilling ("Baked-In Pass") Risk in Automated V-Cycle Templates:**
+   - Automated V-cycle and fleet template harnesses can produce tautological passes whenever gate progression relies on hardcoded `CDR -> PDR` penalty/remediation multipliers, constant passing PIE safety metrics, simplified generic-cylinder FEA with clamped stress/CUF/buckling floors (or undetected boundary-condition bugs), top-down proportional BOM/mass rescaling instead of bottom-up roll-up, or deterministically synthesized metrology and telemetry streams.
+3. **CAD & Drawing Disconnect:**
+   - Coarse primitive B-Rep STEP assemblies (revolved shells/lofts lacking diagnostic/heating ports, cooling manifolds, thermal-expansion supports, and clash detection) paired with schematic 2D DXF/PDF drawings coded independently rather than orthogonally projected from 3D solids do not establish manufacturability or a geometric single-source-of-truth.
+4. **Algorithmic & Epistemic Limits of StrataCog:**
+   - **Dimensionality ceiling:** Stage 2 gradient descent + heuristic escape degrades in higher dimensions (`6/10` global hit rate on a synthetic `d = 10` multi-well benchmark) and cannot alone solve 100+D PDE-constrained shape/coil optimization without adjoint or surrogate solvers.
+   - **Scalarization bias:** Hand-weighted scalarized objectives with baseline-anchoring quadratic penalties restrict true multi-objective Pareto trade-space discovery.
+   - **Uncorrelated Gaussian UQ:** Flat percentage `std_fn` heuristics ignore correlated multiphysics failure cascades, heavy-tailed off-normal transients, and epistemic model-form error.
+   - **Harness vs. plant validation:** When Stages 1, 3, and 4 are driven by small fixed proposition graphs, canned text prompts, or synthetic CSV ramps, passing them validates the software harness rather than real plant resilience.
+   - **Provenance ≠ physical validity:** A valid WORM SHA-256 chain proves **immutability after generation**, not correctness of inputs or physics — a dossier can be `100%` cryptographically valid while failing physical engineering reality.
+5. **Comparative & Regulatory Inadmissibility:**
+   - Comparative outputs anchored to user-supplied baseline assumptions echo those inputs rather than independent common-basis physics or cost engineering, and cannot serve as cross-concept technical due diligence.
+   - No nuclear regulator (`ASNR`, `BASE/TÜV`, `NRC`, `ONR`, `CNSC`) will accept unvalidated 0D surrogates, clamped generic-sector FEA, or synthetic metrology as `PDR`/`FDR`/`ORR` licensing evidence without NQA-1 / ISO 19443 qualified solvers and physical Hold-Point qualification.
+
+| Use Case | Verdict | Assessment |
+| :--- | :---: | :--- |
+| **V-cycle governance, VCRM traceability, `SUSPECT` audit & WORM ledger** | **Strong** | Cryptographic chaining, requirement hashing, and schema checks are genuine and well-tested. |
+| **Pre-CDR workflow prototyping & automated deliverable scaffolding** | **Strong** | Fast, reproducible generation of structured baseline packages, matrices, and reports. |
+| **Engineering sizing & `PDR`/`FDR`/`ORR` nuclear/structural qualification** | **Invalid** | Requires external V&V'd 3D physics, nonlinear FEA, transient safety codes, and physical testing. |
+| **Cross-company techno-economic ranking / technical due diligence** | **Invalid** | Anchored surrogate outputs reflect baseline table assumptions rather than independent physics. |
+
+### Suggested Ways to Improve
+
+1. **Eliminate Baked-In Passes & Enforce Falsifiability:** Remove gate-label multipliers, clamped FEA/buckling/CUF floors, and hardcoded PIE constants; add negative-control CI tests proving that under-shielded, over-stressed, or improperly constrained designs fail their gates.
+2. **Couple Verified Multi-Fidelity Physics & High-D Optimizers:** Wire `CallableObjective` and `CallableCliff` to real equilibrium solvers (`DESC`/`VMEC`/`FreeGS`), variance-reduced 3D CAD-to-DAGMC `OpenMC` neutronics with full port penetrations, full-geometry nonlinear thermo-EM-mechanical FEA (with verified boundary conditions and mesh-convergence checks), and transient accident codes (`MELCOR`/`ASTEC`); pair `BoTorch`/`Ax` MOBO or adjoint methods for high-dimensional Pareto discovery.
+3. **Enforce Single-Source-of-Truth CAD → Mesh → Drawing → BOM:** Project 2D ISO drawings directly from 3D STEP geometry with automated interference/clash checks, compute component masses bottom-up from solid volumes and material densities, and build cost estimates bottom-up without top-down proportional rescaling.
+4. **Upgrade to Correlated/Epistemic UQ & True Multi-Objective Exploration:** Replace flat percentage `std_fn` heuristics with correlated Monte Carlo, polynomial chaos expansion (PCE), or Gaussian-process epistemic uncertainty propagation, and replace baseline-anchoring quadratic pulls with genuine Pareto-front selection.
+5. **Ground Stages 1/3/4 in Real Simulators & Enforce Maturity Labeling:** Feed Stage 4 emergence monitoring from real transient plant simulator or hardware-in-the-loop (HIL) telemetry (preserving strict air-gapping from deterministic `SIL-3` hardware protection), watermark every generated package by maturity level (`Pre-Conceptual / TRL 0–1` vs. `Qualified / NQA-1`), and subject safety-relevant tooling to formal NQA-1 / ISO 19443 V&V.
+
+---
+
 ## Documentation
 
 - [**Motivation, Vision & Design Philosophy**](docs/MOTIVATION.md) ([**Executive 3-Page PDF**](docs/MOTIVATION.pdf)) — Why StrataCog was created, Paul Jorion's theoretical lineage, head-to-head empirical benchmarks, and ecosystem vision alongside `BoTorch/Ax MOBO` and nuclear `SIL-3` hardware loops.
