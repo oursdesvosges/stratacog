@@ -3,7 +3,7 @@ title: "StrataCog: Stratified 4-Stage Cognitive Optimization, Reflexive Governan
 message: "If you use StrataCog in academic work or benchmarks, please cite it using this metadata."
 abstract: "An independent open-source 4-stage cognitive optimization, reflexive governance, and dynamical emergence package inspired by Paul Jorion's work on ANELLA, the P-graph (Principes des systemes intelligents, 1989), and GENESIS."
 type: software
-version: 0.2.1
+version: 0.3.0
 date-released: "2026-12-12"
 license: MIT
 repository-code: "https://github.com/oursdesvosges/stratacog"

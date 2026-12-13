@@ -7,6 +7,7 @@ from stratacog.config import (
     ConfigValidationError,
     CrossSubstrateSpec,
     EscapeHyperparams,
+    GovernanceMetadata,
     HebbianConfig,
     ObjectiveSpec,
     OutputConfig,
@@ -14,6 +15,7 @@ from stratacog.config import (
     ProblemMeta,
     PropositionSpec,
     PushdownConfig,
+    RequirementSpec,
     SAMScenarioSpec,
     SaddleSpec,
     SafetyCliffSpec,
@@ -23,11 +25,18 @@ from stratacog.config import (
     Stage4Config,
     StimulusQuerySpec,
     VariableSpec,
+    compute_requirement_sha256,
     load_config,
     parse_config_dict,
     render_starter_config,
 )
-from stratacog.report import verify_provenance_ledger, write_dossier
+from stratacog.report import (
+    append_provenance_entry,
+    audit_suspect_closures,
+    compute_file_sha256,
+    verify_provenance_ledger,
+    write_dossier,
+)
 from stratacog.safe_expr import ExpressionSecurityError, SafeExpression
 from stratacog.solver import (
     AcceptanceOutcome,
@@ -37,10 +46,12 @@ from stratacog.solver import (
     Stage2Report,
     Stage3Report,
     Stage4Report,
+    TPMMarginOutcome,
     TurnTelemetry,
+    VCRMEntryOutcome,
 )
 
-__version__ = "0.2.1"
+__version__ = "0.3.0"
 
 __all__ = [
     "__version__",
@@ -52,6 +63,7 @@ __all__ = [
     "CrossSubstrateSpec",
     "EscapeHyperparams",
     "ExpressionSecurityError",
+    "GovernanceMetadata",
     "HebbianConfig",
     "ObjectiveSpec",
     "OutputConfig",
@@ -59,6 +71,7 @@ __all__ = [
     "ProblemMeta",
     "PropositionSpec",
     "PushdownConfig",
+    "RequirementSpec",
     "StrataCogSolver",
     "SAMScenarioSpec",
     "SaddleSpec",
@@ -74,8 +87,14 @@ __all__ = [
     "Stage4Config",
     "Stage4Report",
     "StimulusQuerySpec",
+    "TPMMarginOutcome",
     "TurnTelemetry",
+    "VCRMEntryOutcome",
     "VariableSpec",
+    "append_provenance_entry",
+    "audit_suspect_closures",
+    "compute_file_sha256",
+    "compute_requirement_sha256",
     "load_config",
     "parse_config_dict",
     "render_starter_config",

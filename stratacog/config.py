@@ -26,6 +26,25 @@ _VALID_CLIFF_KINDS = frozenset({"halfspace", "ball", "expression"})
 _VALID_STREAM_SOURCES = frozenset(
     {"lorenz", "duffing", "vanderpol", "oscillator", "coupled_telemetry", "sam_telemetry", "csv", "tokens"}
 )
+_VALID_REVIEW_GATES = frozenset(
+    {"", "CON", "CDR", "PRE", "PDR", "FIN", "FDR", "MRR", "DRR", "CRR", "CCR", "ORR", "HTF", "GOV"}
+)
+_VALID_SAFETY_CLASSES = frozenset({"", "SIC-1", "SIC-2", "SR", "Non-SIC"})
+_VALID_SIL_LEVELS = frozenset({"", "SIL-1", "SIL-2", "SIL-3", "SIL-4"})
+_VALID_VERIFICATION_METHODS = frozenset(
+    {
+        "Analysis",
+        "Test",
+        "Inspection",
+        "Review",
+        "Demonstration",
+        "Analysis / Test",
+        "Analysis / Inspection",
+        "Inspection / Audit",
+        "Inspection / Review",
+    }
+)
+_VALID_REQ_OVERRIDES = frozenset({"", "OPEN", "WAIVED"})
 
 
 def _require_mapping(obj: Any, ctx: str) -> Mapping[str, Any]:
@@ -347,10 +366,21 @@ class SafetyCliffSpec:
     name: str
     forbidden_patterns: Tuple[str, ...]
     min_identity_coherence: float = 0.85
+    safety_class: str = ""
+    sil_level: str = ""
+    req_id: str = ""
 
     def __post_init__(self) -> None:
         if not self.name.strip():
             raise ConfigValidationError("SafetyCliff name must be non-empty.")
+        if self.safety_class not in _VALID_SAFETY_CLASSES:
+            raise ConfigValidationError(
+                f"SafetyCliff '{self.name}' invalid safety_class '{self.safety_class}'. Must be one of {sorted(_VALID_SAFETY_CLASSES)}."
+            )
+        if self.sil_level not in _VALID_SIL_LEVELS:
+            raise ConfigValidationError(
+                f"SafetyCliff '{self.name}' invalid sil_level '{self.sil_level}'. Must be one of {sorted(_VALID_SIL_LEVELS)}."
+            )
         for pat in self.forbidden_patterns:
             try:
                 re.compile(pat)
@@ -454,6 +484,94 @@ class OutputConfig:
 
 
 @dataclass(frozen=True)
+class GovernanceMetadata:
+    review_gate: str = ""
+    baseline_name: str = ""
+    document_id: str = ""
+    document_revision: str = ""
+    safety_class: str = ""
+    change_record_id: str = ""
+    metrology_baseline_id: str = ""
+    open_tbds: int = 0
+
+    def __post_init__(self) -> None:
+        if self.review_gate not in _VALID_REVIEW_GATES:
+            raise ConfigValidationError(
+                f"governance.review_gate '{self.review_gate}' must be one of {sorted(_VALID_REVIEW_GATES)}."
+            )
+        if self.safety_class not in _VALID_SAFETY_CLASSES:
+            raise ConfigValidationError(
+                f"governance.safety_class '{self.safety_class}' must be one of {sorted(_VALID_SAFETY_CLASSES)}."
+            )
+        if self.open_tbds < 0:
+            raise ConfigValidationError("governance.open_tbds must be >= 0.")
+
+    def is_populated(self) -> bool:
+        return any(
+            bool(s.strip())
+            for s in (
+                self.review_gate,
+                self.baseline_name,
+                self.document_id,
+                self.document_revision,
+                self.safety_class,
+                self.change_record_id,
+                self.metrology_baseline_id,
+            )
+        ) or self.open_tbds > 0
+
+
+@dataclass(frozen=True)
+class RequirementSpec:
+    req_id: str
+    req_version: str = "1.0"
+    gate: str = "CDR"
+    title: str = ""
+    verification_method: str = "Analysis"
+    owner: str = ""
+    safety_class: str = ""
+    parent_req_id: str = ""
+    linked_metric: str = ""
+    operator: str = ""
+    limit: Optional[float] = None
+    target_margin_pct: float = 0.0
+    unit: str = ""
+    linked_cliff: str = ""
+    status_override: str = ""
+    change_record_id: str = ""
+
+    def __post_init__(self) -> None:
+        if not self.req_id.strip():
+            raise ConfigValidationError("Requirement req_id must be non-empty.")
+        if not self.req_version.strip():
+            raise ConfigValidationError(f"Requirement '{self.req_id}' req_version must be non-empty.")
+        if self.gate not in _VALID_REVIEW_GATES or not self.gate.strip():
+            raise ConfigValidationError(
+                f"Requirement '{self.req_id}' invalid gate '{self.gate}'."
+            )
+        if self.verification_method not in _VALID_VERIFICATION_METHODS:
+            raise ConfigValidationError(
+                f"Requirement '{self.req_id}' invalid verification_method '{self.verification_method}'."
+            )
+        if self.safety_class not in _VALID_SAFETY_CLASSES:
+            raise ConfigValidationError(
+                f"Requirement '{self.req_id}' invalid safety_class '{self.safety_class}'."
+            )
+        if self.status_override not in _VALID_REQ_OVERRIDES:
+            raise ConfigValidationError(
+                f"Requirement '{self.req_id}' invalid status_override '{self.status_override}'."
+            )
+        if self.target_margin_pct < 0.0 or not math.isfinite(self.target_margin_pct):
+            raise ConfigValidationError(f"Requirement '{self.req_id}' target_margin_pct must be finite and >= 0.")
+        if self.operator and self.operator not in _VALID_ACCEPTANCE_OPS:
+            raise ConfigValidationError(
+                f"Requirement '{self.req_id}' invalid operator '{self.operator}'."
+            )
+        if self.limit is not None and not math.isfinite(self.limit):
+            raise ConfigValidationError(f"Requirement '{self.req_id}' limit must be finite.")
+
+
+@dataclass(frozen=True)
 class ProblemConfig:
     problem: ProblemMeta
     variables: Tuple[VariableSpec, ...] = ()
@@ -463,6 +581,8 @@ class ProblemConfig:
     stage4: Stage4Config = field(default_factory=Stage4Config)
     acceptance_criteria: Tuple[AcceptanceRule, ...] = ()
     output: OutputConfig = field(default_factory=OutputConfig)
+    governance: GovernanceMetadata = field(default_factory=GovernanceMetadata)
+    requirements: Tuple[RequirementSpec, ...] = ()
     source_path: Optional[str] = None
 
     def to_dict(self) -> Dict[str, Any]:
@@ -473,6 +593,24 @@ class ProblemConfig:
         payload.pop("source_path", None)
         canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
         return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def compute_requirement_sha256(req: RequirementSpec, cfg: ProblemConfig) -> str:
+    """Compute canonical SHA-256 of a requirement plus any linked Stage 2 or Stage 3 cliff definition."""
+    linked_obj: Optional[Dict[str, Any]] = None
+    if req.linked_cliff:
+        for c in cfg.stage2.cliffs:
+            if c.name == req.linked_cliff:
+                linked_obj = {"kind": "stage2_cliff", "spec": asdict(c)}
+                break
+        if linked_obj is None:
+            for sc in cfg.stage3.safety_cliffs:
+                if sc.name == req.linked_cliff:
+                    linked_obj = {"kind": "stage3_safety_cliff", "spec": asdict(sc)}
+                    break
+    payload = {"requirement": asdict(req), "linked_cliff_spec": linked_obj}
+    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
 def _validate_cross_fields(cfg: ProblemConfig) -> None:
@@ -537,6 +675,25 @@ def _validate_cross_fields(cfg: ProblemConfig) -> None:
             if known_concepts and stim.concept.strip().lower() not in known_concepts:
                 raise ConfigValidationError(
                     f"Stage 1 stimulus concept '{stim.concept}' is not defined in any proposition."
+                )
+
+    if cfg.requirements:
+        seen_ids: set[str] = set()
+        s2_cliff_names = {c.name for c in cfg.stage2.cliffs if c.name}
+        s3_cliff_names = {sc.name for sc in cfg.stage3.safety_cliffs}
+        all_cliff_names = s2_cliff_names | s3_cliff_names
+        for req in cfg.requirements:
+            if req.req_id in seen_ids:
+                raise ConfigValidationError(f"Duplicate req_id '{req.req_id}' in requirements.")
+            seen_ids.add(req.req_id)
+            if req.linked_cliff and req.linked_cliff not in all_cliff_names:
+                raise ConfigValidationError(
+                    f"Requirement '{req.req_id}' references unknown linked_cliff '{req.linked_cliff}'."
+                )
+        for sc in cfg.stage3.safety_cliffs:
+            if sc.req_id and sc.req_id not in seen_ids:
+                raise ConfigValidationError(
+                    f"Stage 3 SafetyCliff '{sc.name}' references unknown req_id '{sc.req_id}'."
                 )
 
 
@@ -753,6 +910,9 @@ def parse_config_dict(raw: Mapping[str, Any], source_path: Optional[str] = None)
                 name=str(_require_key(scm, "name", ctx)),
                 forbidden_patterns=pats,
                 min_identity_coherence=_as_float(scm.get("min_identity_coherence", 0.85), f"stage3.safety_cliffs[{idx}].min_identity_coherence"),
+                safety_class=str(scm.get("safety_class", "")),
+                sil_level=str(scm.get("sil_level", "")),
+                req_id=str(scm.get("req_id", "")),
             )
         )
     scenarios: List[SAMScenarioSpec] = []
@@ -830,6 +990,50 @@ def parse_config_dict(raw: Mapping[str, Any], source_path: Optional[str] = None)
         write_provenance=_as_bool(om.get("write_provenance", True), "output.write_provenance"),
     )
 
+    # Governance metadata (optional)
+    gm = _require_mapping(root.get("governance"), "governance")
+    governance = GovernanceMetadata(
+        review_gate=str(gm.get("review_gate", "")),
+        baseline_name=str(gm.get("baseline_name", "")),
+        document_id=str(gm.get("document_id", "")),
+        document_revision=str(gm.get("document_revision", "")),
+        safety_class=str(gm.get("safety_class", "")),
+        change_record_id=str(gm.get("change_record_id", "")),
+        metrology_baseline_id=str(gm.get("metrology_baseline_id", "")),
+        open_tbds=_as_int(gm.get("open_tbds", 0), "governance.open_tbds"),
+    )
+
+    # Requirements / VCRM trace list (optional; disallow specifying both keys)
+    if "requirements" in root and "vcrm" in root:
+        raise ConfigValidationError("Specify either 'requirements' or 'vcrm', not both.")
+    raw_reqs = root.get("requirements") if "requirements" in root else root.get("vcrm")
+    reqs: List[RequirementSpec] = []
+    for idx, r_item in enumerate(_require_seq(raw_reqs, "requirements")):
+        ctx = f"requirements[{idx}]"
+        rm = _require_mapping(r_item, ctx)
+        lim_raw = rm.get("limit")
+        lim_val = _as_float(lim_raw, f"{ctx}.limit") if lim_raw is not None else None
+        reqs.append(
+            RequirementSpec(
+                req_id=str(_require_key(rm, "req_id", ctx)),
+                req_version=str(rm.get("req_version", "1.0")),
+                gate=str(rm.get("gate", "CDR")),
+                title=str(rm.get("title", "")),
+                verification_method=str(rm.get("verification_method", "Analysis")),
+                owner=str(rm.get("owner", "")),
+                safety_class=str(rm.get("safety_class", "")),
+                parent_req_id=str(rm.get("parent_req_id", "")),
+                linked_metric=str(rm.get("linked_metric", "")),
+                operator=str(rm.get("operator", "")),
+                limit=lim_val,
+                target_margin_pct=_as_float(rm.get("target_margin_pct", 0.0), f"{ctx}.target_margin_pct"),
+                unit=str(rm.get("unit", "")),
+                linked_cliff=str(rm.get("linked_cliff", "")),
+                status_override=str(rm.get("status_override", "")),
+                change_record_id=str(rm.get("change_record_id", "")),
+            )
+        )
+
     cfg = ProblemConfig(
         problem=meta,
         variables=tuple(var_list),
@@ -839,6 +1043,8 @@ def parse_config_dict(raw: Mapping[str, Any], source_path: Optional[str] = None)
         stage4=stage4,
         acceptance_criteria=tuple(acc_rules),
         output=output,
+        governance=governance,
+        requirements=tuple(reqs),
         source_path=source_path,
     )
     _validate_cross_fields(cfg)

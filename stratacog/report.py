@@ -9,9 +9,10 @@ import os
 from pathlib import Path
 import platform
 import re
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 import numpy as np
 
+from stratacog.config import ProblemConfig, compute_requirement_sha256
 from stratacog.solver import SolveResult
 
 _HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
@@ -28,6 +29,16 @@ def _canonical_json(obj: Any) -> str:
 
 def _compute_entry_hash(entry_without_hash: Dict[str, Any]) -> str:
     return hashlib.sha256(_canonical_json(entry_without_hash).encode("utf-8")).hexdigest()
+
+
+def compute_file_sha256(path: str | Path) -> str:
+    """Compute SHA-256 hex digest of an external artifact on disk."""
+    p = Path(path)
+    h = hashlib.sha256()
+    with p.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
 
 
 def verify_provenance_ledger(path: str | Path) -> Tuple[bool, List[str]]:
@@ -61,6 +72,15 @@ def verify_provenance_ledger(path: str | Path) -> Tuple[bool, List[str]]:
             if not isinstance(hval, str) or not _HEX64_RE.match(hval):
                 errors.append(f"line {idx}: invalid {hfield} {hval!r} (expected 64 lowercase hex)")
 
+        ext_hashes = obj.get("external_artifact_hashes")
+        if ext_hashes is not None:
+            if not isinstance(ext_hashes, dict):
+                errors.append(f"line {idx}: external_artifact_hashes must be a JSON object")
+            else:
+                for k, v in ext_hashes.items():
+                    if not isinstance(k, str) or not isinstance(v, str) or not _HEX64_RE.match(v):
+                        errors.append(f"line {idx}: invalid external_artifact_hashes[{k!r}]={v!r}")
+
         # Verify hash-chain when present (mandatory for v0.2.0+ entries)
         if "entry_sha256" in obj or "prev_entry_sha256" in obj:
             obs_prev = obj.get("prev_entry_sha256")
@@ -80,7 +100,147 @@ def verify_provenance_ledger(path: str | Path) -> Tuple[bool, List[str]]:
     return (len(errors) == 0), errors
 
 
-def _build_json_payload(result: SolveResult, generated_utc: str) -> Dict[str, Any]:
+def audit_suspect_closures(
+    ledger_path: str | Path,
+    config: ProblemConfig,
+    *,
+    check_full_history: bool = False,
+    flag_removed_as_suspect: bool = False,
+) -> Dict[str, Any]:
+    """Compare prior provenance closure digests against current requirements & linked cliffs (REQ-FDR-04).
+
+    When `check_full_history=True`, accumulates the latest verified digest for every requirement across all
+    prior entries in `ledger_path` instead of looking only at `lines[-1]`, preventing dropped-and-readded
+    requirements from evading SUSPECT tracking. When `flag_removed_as_suspect=True`, any prior requirement
+    missing from `config.requirements` (`REMOVED`) is included in `suspect_req_ids` / `suspect_count`.
+    """
+    ok, errs = verify_provenance_ledger(ledger_path)
+    if not ok:
+        return {
+            "ledger_valid": False,
+            "errors": errs,
+            "prior_config_sha256": None,
+            "current_config_sha256": config.canonical_sha256(),
+            "config_changed": None,
+            "suspect_count": 0,
+            "suspect_req_ids": [],
+            "removed_req_ids": [],
+            "removed_count": 0,
+            "check_full_history": check_full_history,
+            "entries": [],
+        }
+
+    p = Path(ledger_path)
+    lines = [ln for ln in p.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    last = json.loads(lines[-1])
+    prior_cfg_sha = str(last.get("config_sha256", ""))
+    if check_full_history:
+        prior_digests: Dict[str, Any] = {}
+        for raw_ln in lines:
+            row = json.loads(raw_ln)
+            row_digests = row.get("requirements_digests")
+            if isinstance(row_digests, dict):
+                for rid, rinfo in row_digests.items():
+                    if isinstance(rinfo, dict):
+                        prior_digests[str(rid)] = rinfo
+    else:
+        raw_last_digests = last.get("requirements_digests")
+        prior_digests = dict(raw_last_digests) if isinstance(raw_last_digests, dict) else {}
+
+    cur_cfg_sha = config.canonical_sha256()
+    entries: List[Dict[str, Any]] = []
+    cur_ids: set[str] = set()
+    for req in config.requirements:
+        cur_ids.add(req.req_id)
+        cur_sha = compute_requirement_sha256(req, config)
+        prev = prior_digests.get(req.req_id)
+        if not isinstance(prev, dict):
+            entries.append(
+                {
+                    "req_id": req.req_id,
+                    "current_version": req.req_version,
+                    "current_sha256": cur_sha,
+                    "prior_version": None,
+                    "prior_sha256": None,
+                    "prior_status": None,
+                    "audit_status": "NEW_UNVERIFIED",
+                    "reason": "no_prior_closure",
+                }
+            )
+            continue
+        prev_ver = str(prev.get("req_version", ""))
+        prev_sha = str(prev.get("req_sha256", ""))
+        prev_status = str(prev.get("status", ""))
+        reasons: List[str] = []
+        if prev_ver != req.req_version:
+            reasons.append("requirement_version_changed")
+        if prev_sha != cur_sha:
+            reasons.append("requirement_or_linked_cliff_changed")
+
+        if reasons:
+            audit_status = "SUSPECT"
+            reason = "; ".join(reasons)
+        elif prev_status != "VERIFIED":
+            audit_status = "PRIOR_NOT_VERIFIED"
+            reason = f"prior_status={prev_status}"
+        else:
+            audit_status = "CURRENT_VERIFIED"
+            reason = "matches_verified_baseline"
+
+        entries.append(
+            {
+                "req_id": req.req_id,
+                "current_version": req.req_version,
+                "current_sha256": cur_sha,
+                "prior_version": prev_ver,
+                "prior_sha256": prev_sha,
+                "prior_status": prev_status,
+                "audit_status": audit_status,
+                "reason": reason,
+            }
+        )
+
+    for old_id, prev in sorted(prior_digests.items()):
+        if old_id not in cur_ids and isinstance(prev, dict):
+            entries.append(
+                {
+                    "req_id": old_id,
+                    "current_version": None,
+                    "current_sha256": None,
+                    "prior_version": str(prev.get("req_version", "")),
+                    "prior_sha256": str(prev.get("req_sha256", "")),
+                    "prior_status": str(prev.get("status", "")),
+                    "audit_status": "REMOVED",
+                    "reason": "removed_from_current_config",
+                }
+            )
+
+    removed_ids = [e["req_id"] for e in entries if e["audit_status"] == "REMOVED"]
+    suspect_ids = [
+        e["req_id"]
+        for e in entries
+        if e["audit_status"] == "SUSPECT" or (flag_removed_as_suspect and e["audit_status"] == "REMOVED")
+    ]
+    return {
+        "ledger_valid": True,
+        "errors": [],
+        "prior_config_sha256": prior_cfg_sha,
+        "current_config_sha256": cur_cfg_sha,
+        "config_changed": prior_cfg_sha != cur_cfg_sha,
+        "suspect_count": len(suspect_ids),
+        "suspect_req_ids": suspect_ids,
+        "removed_req_ids": removed_ids,
+        "removed_count": len(removed_ids),
+        "check_full_history": check_full_history,
+        "entries": entries,
+    }
+
+
+def _build_json_payload(
+    result: SolveResult,
+    generated_utc: str,
+    prior_audit: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
     s1, s2, s3, s4 = result.stage1, result.stage2, result.stage3, result.stage4
     return {
         "generated_utc": generated_utc,
@@ -88,7 +248,33 @@ def _build_json_payload(result: SolveResult, generated_utc: str) -> Dict[str, An
         "config_sha256": result.config_sha256,
         "result_sha256": result.result_sha256(),
         "all_criteria_passed": result.all_criteria_passed,
+        "governance": result.config.governance.__dict__ if result.config.governance.is_populated() else {},
         "metrics": result.metrics,
+        "vcrm": [
+            {
+                "req_id": v.req_id,
+                "req_version": v.req_version,
+                "req_sha256": v.req_sha256,
+                "gate": v.gate,
+                "title": v.title,
+                "verification_method": v.verification_method,
+                "owner": v.owner,
+                "safety_class": v.safety_class,
+                "parent_req_id": v.parent_req_id,
+                "linked_metric": v.linked_metric,
+                "linked_cliff": v.linked_cliff,
+                "predicted_value": v.predicted_value,
+                "limit": v.limit,
+                "margin_abs": v.margin_abs,
+                "margin_pct": v.margin_pct,
+                "target_margin_pct": v.target_margin_pct,
+                "unit": v.unit,
+                "status": v.status,
+                "detail": v.detail,
+            }
+            for v in result.vcrm
+        ],
+        "suspect_audit": prior_audit if prior_audit is not None else {},
         "acceptance": [
             {
                 "metric": a.metric,
@@ -141,6 +327,21 @@ def _build_json_payload(result: SolveResult, generated_utc: str) -> Dict[str, An
             "objective_initial": s2.objective_initial,
             "objective_baseline": s2.objective_baseline,
             "objective_escaped": s2.objective_escaped,
+            "tpm_margins": [
+                {
+                    "name": t.name,
+                    "operator": t.operator,
+                    "predicted_mean": t.predicted_mean,
+                    "predicted_std": t.predicted_std,
+                    "k_sigma": t.k_sigma,
+                    "effective_value": t.effective_value,
+                    "limit": t.limit,
+                    "margin_abs": t.margin_abs,
+                    "margin_pct": t.margin_pct,
+                    "passed": t.passed,
+                }
+                for t in s2.tpm_margins
+            ],
         },
         "stage3": {
             "enabled": s3.enabled,
@@ -183,7 +384,11 @@ def _build_json_payload(result: SolveResult, generated_utc: str) -> Dict[str, An
     }
 
 
-def _render_markdown(result: SolveResult, generated_utc: str) -> str:
+def _render_markdown(
+    result: SolveResult,
+    generated_utc: str,
+    prior_audit: Optional[Dict[str, Any]] = None,
+) -> str:
     cfg = result.config
     s1, s2, s3, s4 = result.stage1, result.stage2, result.stage3, result.stage4
     lines: List[str] = [
@@ -199,6 +404,23 @@ def _render_markdown(result: SolveResult, generated_utc: str) -> str:
         f"> {cfg.problem.description}",
         "",
     ]
+
+    if cfg.governance.is_populated():
+        gov = cfg.governance
+        lines.extend([
+            "## 0. Governance, Gate & Configuration Control Metadata",
+            "",
+            "| Field | Value |",
+            "| :--- | :--- |",
+            f"| **Review Gate** | `{gov.review_gate or '-'}` |",
+            f"| **Baseline Name** | {gov.baseline_name or '-'} |",
+            f"| **Document ID / Rev** | `{gov.document_id or '-'}` / `{gov.document_revision or '-'}` |",
+            f"| **Safety Importance Class** | `{gov.safety_class or '-'}` |",
+            f"| **Change Record (DCR/PCR/DR/NCR)** | `{gov.change_record_id or '-'}` |",
+            f"| **As-Built Metrology Baseline** | `{gov.metrology_baseline_id or '-'}` |",
+            f"| **Open TBDs / TBRs** | `{gov.open_tbds}` |",
+            "",
+        ])
 
     if cfg.variables:
         lines.extend([
@@ -273,6 +495,19 @@ def _render_markdown(result: SolveResult, generated_utc: str) -> str:
         lines.append("- Stage 4 disabled in configuration.")
     lines.append("")
 
+    if s2.tpm_margins:
+        lines.extend([
+            "### Technical Performance Measures (TPM) & Probabilistic Margins",
+            "",
+            "| Constraint / TPM | Mean | Std | $k\\sigma$ | Effective | Limit | Margin (Abs) | Margin (%) | Status |",
+            "| :--- | ---: | ---: | ---: | ---: | :--- | ---: | ---: | :---: |",
+        ])
+        for t in s2.tpm_margins:
+            lines.append(
+                f"| `{t.name}` | {t.predicted_mean:.4g} | {t.predicted_std:.4g} | {t.k_sigma:.2g} | {t.effective_value:.4g} | `{t.operator} {t.limit:.4g}` | {t.margin_abs:+.4g} | {t.margin_pct:+.2f}% | **{'PASS' if t.passed else 'FAIL'}** |"
+            )
+        lines.append("")
+
     if result.acceptance:
         lines.extend([
             "## 3. Acceptance Criteria Audit",
@@ -285,6 +520,32 @@ def _render_markdown(result: SolveResult, generated_utc: str) -> str:
                 f"| `{a.metric}` | `{a.operator} {a.expected}` | `{a.actual}` | **{'PASS' if a.passed else 'FAIL'}** | {a.description or '-'} |"
             )
         lines.append("")
+
+    if result.vcrm:
+        lines.extend([
+            "## 3B. Verification Cross-Reference Matrix (VCRM)",
+            "",
+            "| Req ID | Ver | Gate | Safety Class | Method | Predicted | Limit | Margin (%) | Status | Req SHA-256 |",
+            "| :--- | :---: | :---: | :---: | :--- | ---: | ---: | ---: | :---: | :--- |",
+        ])
+        for v in result.vcrm:
+            pred_s = f"{v.predicted_value:.4g}" if v.predicted_value is not None else "-"
+            lim_s = f"{v.limit:.4g}" if v.limit is not None else "-"
+            marg_s = f"{v.margin_pct:+.2f}%" if v.margin_pct is not None else "-"
+            lines.append(
+                f"| `{v.req_id}` | `{v.req_version}` | `{v.gate}` | `{v.safety_class or '-'}` | {v.verification_method} | {pred_s} | {lim_s} | {marg_s} | **{v.status}** | `{v.req_sha256[:12]}...` |"
+            )
+        lines.append("")
+
+    if prior_audit and prior_audit.get("ledger_valid"):
+        suspects = prior_audit.get("suspect_req_ids", [])
+        lines.extend([
+            "## 3C. Version-Checked Closure (*Suspect*) Audit vs Prior Baseline",
+            "",
+            f"- **Prior Config Changed:** `{prior_audit.get('config_changed')}` (`suspect_count={prior_audit.get('suspect_count', 0)}`)",
+            f"- **Suspect Requirements Re-Verified in This Run:** `{', '.join(suspects) if suspects else 'None'}`",
+            "",
+        ])
 
     lines.extend([
         "## 4. Generated Illustrations",
@@ -299,58 +560,125 @@ def _render_markdown(result: SolveResult, generated_utc: str) -> str:
     return "\n".join(lines)
 
 
+def append_provenance_entry(
+    result: SolveResult,
+    prov_path: str | Path,
+    *,
+    generated_utc: Optional[str] = None,
+    prior_audit: Optional[Dict[str, Any]] = None,
+    external_artifact_hashes: Optional[Mapping[str, str]] = None,
+    strict_append: bool = True,
+) -> Path:
+    """Append a hash-chained entry to a WORM provenance ledger, optionally sealing external artifact SHA-256s."""
+    p = Path(prov_path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    ts = generated_utc or _utc_now()
+    prev_hash = _GENESIS_PREV_HASH
+    if p.is_file():
+        existing = [ln for ln in p.read_text(encoding="utf-8").splitlines() if ln.strip()]
+        if existing:
+            if strict_append:
+                ok_chain, chain_errs = verify_provenance_ledger(p)
+                if not ok_chain:
+                    raise ValueError(f"Refusing to append to invalid provenance ledger {p}: {chain_errs}")
+            last = json.loads(existing[-1])
+            if isinstance(last, dict) and isinstance(last.get("entry_sha256"), str):
+                prev_hash = last["entry_sha256"]
+
+    entry: Dict[str, Any] = {
+        "timestamp_utc": ts,
+        "problem_id": result.config.problem.id,
+        "config_sha256": result.config_sha256,
+        "result_sha256": result.result_sha256(),
+        "all_criteria_passed": result.all_criteria_passed,
+        "stratacog_version": "0.3.0",
+        "numpy_version": np.__version__,
+        "python_version": platform.python_version(),
+        "prev_entry_sha256": prev_hash,
+    }
+    if result.config.governance.is_populated():
+        entry["governance"] = {
+            "review_gate": result.config.governance.review_gate,
+            "document_id": result.config.governance.document_id,
+            "document_revision": result.config.governance.document_revision,
+            "safety_class": result.config.governance.safety_class,
+            "change_record_id": result.config.governance.change_record_id,
+        }
+    if result.vcrm:
+        entry["requirements_digests"] = {
+            v.req_id: {
+                "req_version": v.req_version,
+                "req_sha256": v.req_sha256,
+                "status": v.status,
+            }
+            for v in result.vcrm
+        }
+    if prior_audit is not None:
+        entry["suspect_closures"] = list(prior_audit.get("suspect_req_ids", []))
+    if external_artifact_hashes:
+        cleaned_ext: Dict[str, str] = {}
+        for k, v in sorted(external_artifact_hashes.items()):
+            if not isinstance(v, str) or not _HEX64_RE.match(v):
+                raise ValueError(f"Invalid external SHA-256 digest for {k!r}: {v!r}")
+            cleaned_ext[str(k)] = v
+        entry["external_artifact_hashes"] = cleaned_ext
+    entry["entry_sha256"] = _compute_entry_hash(entry)
+    with p.open("a", encoding="utf-8") as fh:
+        fh.write(_canonical_json(entry) + "\n")
+        fh.flush()
+        os.fsync(fh.fileno())
+    return p
+
+
 def write_dossier(
     result: SolveResult,
     output_dir: Path,
     write_markdown: bool = True,
     write_json: bool = True,
     write_provenance: bool = True,
+    *,
+    provenance_filename: str = "provenance.jsonl",
+    external_artifact_hashes: Optional[Mapping[str, str]] = None,
+    strict_append: bool = True,
+    check_full_history: bool = False,
+    flag_removed_as_suspect: bool = False,
 ) -> Dict[str, str]:
     output_dir.mkdir(parents=True, exist_ok=True)
     generated_utc = _utc_now()
     written: Dict[str, str] = {}
+    prov_path = output_dir / provenance_filename
+
+    prior_audit: Optional[Dict[str, Any]] = None
+    if result.config.requirements and prov_path.is_file():
+        prior_audit = audit_suspect_closures(
+            prov_path,
+            result.config,
+            check_full_history=check_full_history,
+            flag_removed_as_suspect=flag_removed_as_suspect,
+        )
 
     if write_markdown:
         md_path = output_dir / "report.md"
-        md_path.write_text(_render_markdown(result, generated_utc), encoding="utf-8")
+        md_path.write_text(_render_markdown(result, generated_utc, prior_audit), encoding="utf-8")
         written["report_md"] = str(md_path)
 
     if write_json:
         json_path = output_dir / "results.json"
         json_path.write_text(
-            json.dumps(_build_json_payload(result, generated_utc), indent=2, ensure_ascii=False),
+            json.dumps(_build_json_payload(result, generated_utc, prior_audit), indent=2, ensure_ascii=False),
             encoding="utf-8",
         )
         written["results_json"] = str(json_path)
 
     if write_provenance:
-        prov_path = output_dir / "provenance.jsonl"
-        prev_hash = _GENESIS_PREV_HASH
-        if prov_path.is_file():
-            existing = [ln for ln in prov_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
-            if existing:
-                try:
-                    last = json.loads(existing[-1])
-                    if isinstance(last, dict) and isinstance(last.get("entry_sha256"), str):
-                        prev_hash = last["entry_sha256"]
-                except json.JSONDecodeError:
-                    pass
-        entry: Dict[str, Any] = {
-            "timestamp_utc": generated_utc,
-            "problem_id": result.config.problem.id,
-            "config_sha256": result.config_sha256,
-            "result_sha256": result.result_sha256(),
-            "all_criteria_passed": result.all_criteria_passed,
-            "stratacog_version": "0.2.1",
-            "numpy_version": np.__version__,
-            "python_version": platform.python_version(),
-            "prev_entry_sha256": prev_hash,
-        }
-        entry["entry_sha256"] = _compute_entry_hash(entry)
-        with prov_path.open("a", encoding="utf-8") as fh:
-            fh.write(_canonical_json(entry) + "\n")
-            fh.flush()
-            os.fsync(fh.fileno())
+        append_provenance_entry(
+            result,
+            prov_path,
+            generated_utc=generated_utc,
+            prior_audit=prior_audit,
+            external_artifact_hashes=external_artifact_hashes,
+            strict_append=strict_append,
+        )
         written["provenance_jsonl"] = str(prov_path)
 
     return written

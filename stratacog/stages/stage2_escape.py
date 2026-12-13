@@ -413,6 +413,18 @@ class ExpressionCliff:
         phys = self.scaler.to_physical(z_norm)
         return self.expr.evaluate_vector(phys, self.scaler.names)
 
+    def evaluate_mean_std(self, z_norm: np.ndarray) -> Tuple[float, float]:
+        """Return `(mean, std)` in physical units at normalized state `z_norm`."""
+        phys = self.scaler.to_physical(z_norm)
+        mean = self.expr.evaluate_vector(phys, self.scaler.names)
+        if self.std_expr is not None:
+            sigma = abs(self.std_expr.evaluate_vector(phys, self.scaler.names))
+        elif self.std_rel > 0.0:
+            sigma = abs(mean) * self.std_rel
+        else:
+            sigma = 0.0
+        return float(mean), float(sigma)
+
     def _clearances_from_raw(self, raw_vals: np.ndarray, std_vals: Optional[np.ndarray] = None) -> np.ndarray:
         if self.k_sigma > 0.0:
             if std_vals is not None:
@@ -589,6 +601,13 @@ class CallableCliff:
         sigma = abs(float(self.std_fn(x_phys))) if (self.k_sigma > 0.0 and self.std_fn is not None) else 0.0
         eff = val + self.k_sigma * sigma if self.operator == "<=" else val - self.k_sigma * sigma
         return (self.limit - eff) / self.clearance_scale if self.operator == "<=" else (eff - self.limit) / self.clearance_scale
+
+    def evaluate_mean_std(self, z_norm: np.ndarray) -> Tuple[float, float]:
+        """Return `(mean, std)` from the physical callable and optional `std_fn`."""
+        x_phys = self.scaler.to_physical(z_norm)
+        mean = float(self.fn(x_phys))
+        sigma = abs(float(self.std_fn(x_phys))) if self.std_fn is not None else 0.0
+        return float(mean), float(sigma)
 
     def signed_clearance(self, z_norm: np.ndarray) -> float:
         try:

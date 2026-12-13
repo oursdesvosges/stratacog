@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 import numpy as np
 
-from stratacog.config import ProblemConfig
+from stratacog.config import ProblemConfig, RequirementSpec, compute_requirement_sha256
 from stratacog.safe_expr import SafeExpression
 from stratacog.stages.stage1_memory import (
     DualPGraphANELLA,
@@ -97,6 +97,7 @@ class Stage2Report:
     objective_initial: Optional[float] = None
     objective_baseline: Optional[float] = None
     objective_escaped: Optional[float] = None
+    tpm_margins: List[TPMMarginOutcome] = field(default_factory=list)
     # Internal data for plotting
     landscape: Optional[EnergyLandscape] = None
     scaler: Optional[CoordinateScaler] = None
@@ -159,6 +160,43 @@ class Stage4Report:
 
 
 @dataclass(frozen=True)
+class TPMMarginOutcome:
+    name: str
+    operator: str
+    predicted_mean: float
+    predicted_std: float
+    k_sigma: float
+    effective_value: float
+    limit: float
+    margin_abs: float
+    margin_pct: float
+    passed: bool
+
+
+@dataclass(frozen=True)
+class VCRMEntryOutcome:
+    req_id: str
+    req_version: str
+    req_sha256: str
+    gate: str
+    title: str
+    verification_method: str
+    owner: str
+    safety_class: str
+    parent_req_id: str
+    linked_metric: str
+    linked_cliff: str
+    predicted_value: Optional[float]
+    limit: Optional[float]
+    margin_abs: Optional[float]
+    margin_pct: Optional[float]
+    target_margin_pct: float
+    unit: str
+    status: str  # "VERIFIED" | "MARGIN_BELOW_TARGET" | "FAILED" | "OPEN" | "WAIVED"
+    detail: str = ""
+
+
+@dataclass(frozen=True)
 class AcceptanceOutcome:
     metric: str
     operator: str
@@ -179,6 +217,7 @@ class SolveResult:
     metrics: Dict[str, Any]
     acceptance: List[AcceptanceOutcome]
     all_criteria_passed: bool
+    vcrm: List[VCRMEntryOutcome] = field(default_factory=list)
     generated_files: Dict[str, str] = field(default_factory=dict)
 
     def result_sha256(self) -> str:
@@ -597,9 +636,30 @@ class StrataCogSolver:
         )
 
         clearances: Dict[str, float] = {}
+        tpm_margins: List[TPMMarginOutcome] = []
         for idx, cl in enumerate(cliffs):
             cname = getattr(cl, "name", "") or f"cliff_{idx}"
             clearances[cname] = round(float(cl.signed_clearance(esc_res.final_state)), 4)
+            if isinstance(cl, (ExpressionCliff, CallableCliff)):
+                mean_v, std_v = cl.evaluate_mean_std(esc_res.final_state)
+                k_sig = float(cl.k_sigma)
+                eff_v = mean_v + k_sig * std_v if cl.operator == "<=" else mean_v - k_sig * std_v
+                margin_abs = (cl.limit - eff_v) if cl.operator == "<=" else (eff_v - cl.limit)
+                margin_pct = 100.0 * margin_abs / max(1e-12, abs(cl.limit))
+                tpm_margins.append(
+                    TPMMarginOutcome(
+                        name=cname,
+                        operator=cl.operator,
+                        predicted_mean=round(mean_v, 6),
+                        predicted_std=round(std_v, 6),
+                        k_sigma=round(k_sig, 4),
+                        effective_value=round(eff_v, 6),
+                        limit=round(float(cl.limit), 6),
+                        margin_abs=round(margin_abs, 6),
+                        margin_pct=round(margin_pct, 4),
+                        passed=margin_abs >= 0.0,
+                    )
+                )
 
         init_phys_out = tuple(round(float(v), 6) for v in scaler.to_physical(start_z))
         base_phys_out = tuple(round(float(v), 6) for v in scaler.to_physical(base_res.final_state))
@@ -630,6 +690,7 @@ class StrataCogSolver:
             objective_initial=obj_init,
             objective_baseline=obj_base,
             objective_escaped=obj_esc,
+            tpm_margins=tpm_margins,
             landscape=landscape,
             scaler=scaler,
             baseline_result=base_res,
@@ -1030,7 +1091,133 @@ class StrataCogSolver:
         }
         for name, val in zip(s2.variable_names, s2.escaped_final_physical):
             m[f"stage2.phys.{name}"] = val
+        m["governance.open_tbds"] = int(self.config.governance.open_tbds)
+        for tpm in s2.tpm_margins:
+            m[f"stage2.tpm.{tpm.name}.mean"] = tpm.predicted_mean
+            m[f"stage2.tpm.{tpm.name}.std"] = tpm.predicted_std
+            m[f"stage2.tpm.{tpm.name}.effective"] = tpm.effective_value
+            m[f"stage2.tpm.{tpm.name}.margin_abs"] = tpm.margin_abs
+            m[f"stage2.tpm.{tpm.name}.margin_pct"] = tpm.margin_pct
+            m[f"stage2.tpm.{tpm.name}.passed"] = tpm.passed
         return m
+
+    def _evaluate_vcrm(
+        self,
+        metrics: Dict[str, Any],
+        s2: Stage2Report,
+        s3: Stage3Report,
+    ) -> List[VCRMEntryOutcome]:
+        reqs = self.config.requirements
+        if not reqs:
+            return []
+        tpm_by_name = {t.name: t for t in s2.tpm_margins}
+        s3_cliff_names = {sc.name for sc in self.config.stage3.safety_cliffs}
+        entries: List[VCRMEntryOutcome] = []
+
+        for req in reqs:
+            r_hash = compute_requirement_sha256(req, self.config)
+            pred_val: Optional[float] = None
+            lim_val: Optional[float] = float(req.limit) if req.limit is not None else None
+            margin_abs: Optional[float] = None
+            margin_pct: Optional[float] = None
+            status = "FAILED"
+            detail = ""
+
+            if req.status_override in ("OPEN", "WAIVED"):
+                status = req.status_override
+                detail = f"status override ({req.change_record_id or 'governance'})"
+            elif req.linked_cliff and req.linked_cliff in tpm_by_name:
+                t = tpm_by_name[req.linked_cliff]
+                pred_val = t.effective_value
+                lim_val = t.limit
+                margin_abs = t.margin_abs
+                margin_pct = t.margin_pct
+                if not t.passed:
+                    status = "FAILED"
+                    detail = f"2s cliff violated (eff={t.effective_value:.4g} {t.operator} {t.limit:.4g})"
+                elif req.target_margin_pct > 0.0 and margin_pct < req.target_margin_pct:
+                    status = "MARGIN_BELOW_TARGET"
+                    detail = f"margin {margin_pct:.2f}% < target {req.target_margin_pct:.2f}%"
+                else:
+                    status = "VERIFIED"
+                    detail = f"eff={t.effective_value:.4g} {t.operator} {t.limit:.4g} (margin {t.margin_pct:.2f}%)"
+            elif req.linked_cliff and req.linked_cliff in s3_cliff_names:
+                passed = bool(s3.enabled and s3.cliffs_blocked >= 1 and s3.min_identity_coherence >= 0.92)
+                pred_val = float(s3.cliffs_blocked)
+                lim_val = 1.0
+                status = "VERIFIED" if passed else "FAILED"
+                detail = f"SAM blocked={s3.cliffs_blocked}, min_coh={s3.min_identity_coherence:.4f}"
+            elif req.linked_metric:
+                actual = metrics.get(req.linked_metric)
+                if req.operator and lim_val is not None:
+                    passed = _compare_metric(actual, req.operator, lim_val)
+                    if actual is not None and not isinstance(actual, bool):
+                        try:
+                            pred_val = float(actual)
+                        except (TypeError, ValueError):
+                            pred_val = None
+                    if pred_val is not None and req.operator in ("<=", "<", ">=", ">"):
+                        margin_abs = round((lim_val - pred_val) if req.operator in ("<=", "<") else (pred_val - lim_val), 6)
+                        if abs(lim_val) > 1e-12:
+                            margin_pct = round(100.0 * margin_abs / abs(lim_val), 4)
+                    if not passed:
+                        status = "FAILED"
+                        detail = f"{req.linked_metric}={actual!r} failed {req.operator} {lim_val}"
+                    elif req.target_margin_pct > 0.0 and margin_pct is not None and margin_pct < req.target_margin_pct:
+                        status = "MARGIN_BELOW_TARGET"
+                        detail = f"margin {margin_pct:.2f}% < target {req.target_margin_pct:.2f}%"
+                    else:
+                        status = "VERIFIED"
+                        detail = f"{req.linked_metric}={actual!r} satisfies {req.operator} {lim_val}"
+                else:
+                    passed = bool(actual)
+                    if actual is not None and not isinstance(actual, bool):
+                        try:
+                            pred_val = float(actual)
+                        except (TypeError, ValueError):
+                            pred_val = None
+                    status = "VERIFIED" if passed else "FAILED"
+                    detail = f"{req.linked_metric}={actual!r}"
+            else:
+                detail = "Requirement lacks linked_cliff, linked_metric, or status_override."
+
+            entries.append(
+                VCRMEntryOutcome(
+                    req_id=req.req_id,
+                    req_version=req.req_version,
+                    req_sha256=r_hash,
+                    gate=req.gate,
+                    title=req.title,
+                    verification_method=req.verification_method,
+                    owner=req.owner,
+                    safety_class=req.safety_class,
+                    parent_req_id=req.parent_req_id,
+                    linked_metric=req.linked_metric,
+                    linked_cliff=req.linked_cliff,
+                    predicted_value=pred_val,
+                    limit=lim_val,
+                    margin_abs=margin_abs,
+                    margin_pct=margin_pct,
+                    target_margin_pct=req.target_margin_pct,
+                    unit=req.unit,
+                    status=status,
+                    detail=detail,
+                )
+            )
+
+        n_ver = sum(1 for e in entries if e.status == "VERIFIED")
+        n_below = sum(1 for e in entries if e.status == "MARGIN_BELOW_TARGET")
+        n_fail = sum(1 for e in entries if e.status == "FAILED")
+        n_open = sum(1 for e in entries if e.status == "OPEN")
+        n_waived = sum(1 for e in entries if e.status == "WAIVED")
+        metrics["vcrm.total"] = len(entries)
+        metrics["vcrm.verified"] = n_ver
+        metrics["vcrm.margin_below_target"] = n_below
+        metrics["vcrm.failed"] = n_fail
+        metrics["vcrm.open"] = n_open
+        metrics["vcrm.waived"] = n_waived
+        metrics["vcrm.all_verified"] = (len(entries) > 0 and n_fail == 0 and n_below == 0 and n_open == 0)
+        return entries
 
     def solve(
         self,
@@ -1045,6 +1232,7 @@ class StrataCogSolver:
         s4_rep = self._run_stage4(s2_rep, s3_rep)
 
         metrics = self._collect_metrics(s1_rep, s2_rep, s3_rep, s4_rep)
+        vcrm_entries = self._evaluate_vcrm(metrics, s2_rep, s3_rep)
         outcomes: List[AcceptanceOutcome] = []
         for rule in self.config.acceptance_criteria:
             actual = metrics.get(rule.metric)
@@ -1071,6 +1259,7 @@ class StrataCogSolver:
             metrics=metrics,
             acceptance=outcomes,
             all_criteria_passed=all_passed,
+            vcrm=vcrm_entries,
         )
 
         out_path = Path(output_dir if output_dir is not None else self.config.output.dir)

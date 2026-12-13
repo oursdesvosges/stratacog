@@ -2,6 +2,17 @@
 
 All notable changes to **StrataCog** are documented in this file.
 
+## [0.3.0] - 2026-12-12
+
+### Added
+- **CDR → PDR → FDR Governance Metadata & VCRM Traceability Schema (`config.py`, `solver.py`, `report.py`):**
+  - `GovernanceMetadata` (`review_gate`, `baseline_name`, `document_id`, `document_revision`, `safety_class`, `change_record_id`, `metrology_baseline_id`, `open_tbds`) and `SafetyCliffSpec` `safety_class` / `sil_level` / `req_id` classifications.
+  - `RequirementSpec` (`requirements:` or `vcrm:` block) linking requirements (`REQ-CDR-*`, `REQ-PDR-*`, `REQ-FDR-*`, `REQ-GOV-*`) with versions, gates, verification methods, owners, target margin percentages, linked Stage 2/Stage 3 cliffs, and metrics.
+  - Quantitative **TPM Margin Reporting** (`TPMMarginOutcome` and `stage2.tpm.<cliff>.*` metrics) recording mean, std, `k*sigma`, effective value, limit, absolute margin, and percentage margin in `results.json` and `report.md`.
+  - **Version-Checked Closure (*Suspect*) Audit (`audit_suspect_closures`, `compute_requirement_sha256`):** Diffs current requirement definitions and linked cliffs against prior `provenance.jsonl` digests, automatically flagging modified/re-versioned baselines as `SUSPECT` in `results.json`, `report.md`, and the hash-chained ledger.
+- **Full Gate Benchmark Configuration ([`configs/reactor_blanket_design_pdr_fdr.yaml`](configs/reactor_blanket_design_pdr_fdr.yaml)):** 10-requirement CDR → PDR → FDR D-T blanket/shield baseline with `SIC-1` / `SIL-3` ALARA cliffs, `2σ` probabilistic TF heating & VV EOL DPA margins, zero open TBDs, and VCRM gate acceptance criteria.
+- **VCRM & SUSPECT-Audit Test Suite ([`tests/test_vcrm_and_suspect_audit.py`](tests/test_vcrm_and_suspect_audit.py)).**
+
 ## [0.2.1] - 2026-12-12
 
 ### Added

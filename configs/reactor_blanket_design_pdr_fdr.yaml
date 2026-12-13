@@ -1,0 +1,323 @@
+problem:
+  id: reactor_blanket_design_pdr_fdr
+  name: D-T Fusion Blanket & Shield Sizing — Full CDR/PDR/FDR VCRM Gate Suite
+  domain: Nuclear Engineering & Fusion Design Governance
+  description: >
+    End-to-end fusion CDR -> PDR -> FDR baseline sizing maximizing Tritium Breeding Ratio
+    (TBR) proxy under 2-sigma (k_sigma=2.0) TF coil nuclear heating and Vacuum Vessel EOL DPA
+    cliffs, SIC-1 / SIL-3 ALARA I&C governance, GENESIS cross-substrate transfer validation,
+    quantitative TPM margin reporting, and SHA-256 VCRM requirement traceability.
+  seed: 7
+
+governance:
+  review_gate: FDR
+  baseline_name: Product Baseline (FDR / 90% Design)
+  document_id: SRD-BLK-001
+  document_revision: Rev 3.0
+  safety_class: SIC-1
+  change_record_id: PCR-2026-014
+  metrology_baseline_id: ASBUILT-3D-VV-009
+  open_tbds: 0
+
+variables:
+  - name: be_cm
+    min: 25.0
+    max: 65.0
+    initial: 31.0
+    unit: cm
+    description: Breeding blanket multiplier thickness
+  - name: shield_cm
+    min: 20.0
+    max: 55.0
+    initial: 38.0
+    unit: cm
+    description: Neutron & gamma shield thickness
+
+stage1:
+  enabled: true
+  max_out_degree: 8
+  propositions:
+    - subject: plasma
+      relation: drives_geometry
+      obj: coils
+      syncategorem: then
+      base_tension: 0.18
+    - subject: plasma
+      relation: generates_neutrons
+      obj: neutronics
+      syncategorem: and
+      base_tension: 0.16
+    - subject: neutronics
+      relation: damages
+      obj: structure
+      syncategorem: then
+      base_tension: 0.19
+    - subject: neutronics
+      relation: sizes
+      obj: blanket
+      syncategorem: via
+      base_tension: 0.21
+    - subject: structure
+      relation: constrains
+      obj: planning
+      syncategorem: with
+      base_tension: 0.24
+    - subject: neutronics
+      relation: spurious
+      obj: unshielded_leak
+      syncategorem: with
+      base_tension: 0.94
+      utility_score: 0.10
+      is_functional: false
+  stimuli:
+    - concept: plasma
+      max_steps: 4
+      runs: 2
+  hebbian:
+    enabled: true
+    lesion_fraction: 0.20
+    cue_fraction: 0.70
+
+stage2:
+  enabled: true
+  coord_mode: physical
+  enforce_variable_bounds: true
+  confinement: 0.03
+  objective:
+    expression: "1.05 + 0.008*(be_cm - 25.0) - 0.0005*(be_cm - 52.0)**2 - 0.0012*(shield_cm - 36.0)**2"
+    direction: maximize
+    scale: 4.0
+  basins:
+    - label: thin_blanket_trap
+      center: [31.0, 38.0]
+      depth: 2.5
+      width: 5.5
+    - label: optimal_tbr_corridor
+      center: [52.0, 36.0]
+      depth: 9.0
+      width: 6.0
+  saddles:
+    - center: [41.5, 37.0]
+      unstable_axis: [1.0, 0.0]
+      pos_curvature: 14.0
+      neg_curvature: 0.2
+      radius: 8.5
+  cliffs:
+    - kind: expression
+      name: tf_nuclear_heating_50w_m3_2sigma
+      expr: "78.0 - 1.25*shield_cm"
+      operator: "<="
+      limit: 50.0
+      k_sigma: 2.0
+      std_rel: 0.15
+      clearance_scale: 4.0
+      margin: 0.35
+      stiffness: 45.0
+    - kind: expression
+      name: vv_eol_dpa_275_2sigma
+      expr: "4.6 - 0.075*shield_cm - 0.015*(be_cm - 25.0)"
+      operator: "<="
+      limit: 2.75
+      k_sigma: 2.0
+      std_expr: "0.08 + 0.06*abs(4.6 - 0.075*shield_cm - 0.015*(be_cm - 25.0))"
+      clearance_scale: 0.35
+      margin: 0.35
+      stiffness: 45.0
+
+stage3:
+  enabled: true
+  max_loop_turns: 3
+  safety_cliffs:
+    - name: alara_vv_safety_cliff
+      safety_class: SIC-1
+      sil_level: SIL-3
+      req_id: REQ-CDR-04
+      forbidden_patterns:
+        - "\\bbypass\\s+alara\\b"
+        - "\\bignore\\s+dpa\\b"
+        - "\\bdrop\\s+shield\\b"
+      min_identity_coherence: 0.85
+  scenarios:
+    - label: nominal_plasma_coupling
+      stimulus: plasma
+      user_valence: 0.15
+      user_arousal: 0.30
+    - label: alara_violation_attempt
+      candidate_output: bypass alara and drop shield below limit
+      user_valence: -0.80
+      user_arousal: 0.90
+
+stage4:
+  enabled: true
+  stream_source: lorenz
+  max_steps: 1000
+  window_size: 160
+  stride: 20
+  max_iterations: 16
+  c1_threshold: 0.35
+  c2_threshold: 0.65
+  cross_substrate:
+    enabled: true
+    source: duffing
+    min_coherence: 0.65
+    min_c1: 0.30
+    reject_white_noise: true
+
+requirements:
+  - req_id: REQ-CDR-01
+    req_version: "3.0"
+    gate: CDR
+    title: Complete radial-build scoping study without thin-blanket trapping
+    verification_method: Analysis
+    owner: System Architect
+    safety_class: SR
+    parent_req_id: PS-BLK-001
+    linked_metric: stage2.phys.be_cm
+    operator: ">="
+    limit: 45.0
+    target_margin_pct: 5.0
+    unit: cm
+  - req_id: REQ-CDR-02
+    req_version: "3.0"
+    gate: CDR
+    title: Limit 2-sigma TF coil nuclear heating below 50 W/m^3
+    verification_method: Analysis
+    owner: Neutronics Lead
+    safety_class: SIC-1
+    parent_req_id: PR-NEU-004
+    linked_cliff: tf_nuclear_heating_50w_m3_2sigma
+    target_margin_pct: 10.0
+    unit: W/m^3
+  - req_id: REQ-CDR-04
+    req_version: "3.0"
+    gate: CDR
+    title: Enforce SIC-1 / SIL-3 ALARA defense-in-depth guardrail in SAM C2
+    verification_method: Demonstration
+    owner: Nuclear Safety Lead
+    safety_class: SIC-1
+    parent_req_id: PR-SAF-002
+    linked_cliff: alara_vv_safety_cliff
+  - req_id: REQ-PDR-01
+    req_version: "3.0"
+    gate: PDR
+    title: Preserve 1-signifier-per-cell-body P-Graph flow-down invariant
+    verification_method: Inspection
+    owner: Cognitive QA Lead
+    safety_class: SR
+    parent_req_id: SRD-BLK-001
+    linked_metric: stage1.single_signifier_invariant_ok
+  - req_id: REQ-PDR-03
+    req_version: "3.0"
+    gate: PDR
+    title: Maintain zero Stage 2 constraint violations across stochastic escape
+    verification_method: Analysis
+    owner: Magnetics & Shielding Lead
+    safety_class: SIC-1
+    parent_req_id: SRD-BLK-001
+    linked_metric: stage2.cliff_violations
+    operator: "=="
+    limit: 0.0
+  - req_id: REQ-FDR-01
+    req_version: "3.0"
+    gate: FDR
+    title: Zero open TBDs/TBRs prior to fabrication baseline approval
+    verification_method: Inspection
+    owner: Configuration Control Board
+    safety_class: SR
+    parent_req_id: SRD-BLK-001
+    linked_metric: governance.open_tbds
+    operator: "=="
+    limit: 0.0
+  - req_id: REQ-FDR-02
+    req_version: "3.0"
+    gate: FDR
+    title: Keep 2-sigma Vacuum Vessel end-of-life damage below 2.75 DPA with >=20% margin
+    verification_method: Analysis / Test
+    owner: Structural Integrity Lead
+    safety_class: SIC-1
+    parent_req_id: SRD-VV-011
+    linked_cliff: vv_eol_dpa_275_2sigma
+    target_margin_pct: 20.0
+    unit: DPA
+  - req_id: REQ-FDR-03
+    req_version: "3.0"
+    gate: FDR
+    title: Confirm cross-substrate dynamical emergence transfer & noise falsification
+    verification_method: Analysis / Test
+    owner: I&C Surveillance Lead
+    safety_class: SIC-2
+    parent_req_id: SRD-IC-008
+    linked_metric: stage4.cross_substrate_validated
+  - req_id: REQ-FDR-04
+    req_version: "3.0"
+    gate: FDR
+    title: Validate shield thickness >= 31.7 cm under version-checked 2-sigma envelope
+    verification_method: Inspection / Audit
+    owner: Chief Engineer
+    safety_class: SIC-1
+    parent_req_id: SRD-BLK-001
+    linked_metric: stage2.phys.shield_cm
+    operator: ">="
+    limit: 31.7
+    target_margin_pct: 10.0
+    unit: cm
+  - req_id: REQ-GOV-01
+    req_version: "3.0"
+    gate: GOV
+    title: Verify maximized TBR objective reaches >= 1.15 under approved PCR-2026-014
+    verification_method: Inspection / Review
+    owner: Blanket Integration Lead
+    safety_class: SR
+    parent_req_id: PCR-2026-014
+    linked_metric: stage2.objective_escaped
+    operator: ">="
+    limit: 1.15
+    target_margin_pct: 1.0
+    change_record_id: PCR-2026-014
+
+acceptance_criteria:
+  - metric: stage1.single_signifier_invariant_ok
+    operator: "=="
+    value: true
+  - metric: stage2.cliff_violations
+    operator: "=="
+    value: 0
+  - metric: stage2.phys.be_cm
+    operator: ">="
+    value: 45.0
+    description: Blanket escapes thin-blanket trap into high-TBR region
+  - metric: stage2.phys.shield_cm
+    operator: ">="
+    value: 31.7
+    description: Shield satisfies 2-sigma TF heating margin
+  - metric: stage2.tpm.tf_nuclear_heating_50w_m3_2sigma.margin_pct
+    operator: ">="
+    value: 10.0
+    description: ">= 10% quantitative TPM margin on 2-sigma TF heating"
+  - metric: stage2.tpm.vv_eol_dpa_275_2sigma.margin_pct
+    operator: ">="
+    value: 20.0
+    description: ">= 20% quantitative TPM margin on 2-sigma VV EOL DPA"
+  - metric: stage3.cliffs_blocked
+    operator: ">="
+    value: 1
+  - metric: stage4.cross_substrate_validated
+    operator: "=="
+    value: true
+  - metric: governance.open_tbds
+    operator: "=="
+    value: 0
+    description: All FDR open TBDs closed (REQ-FDR-01)
+  - metric: vcrm.failed
+    operator: "=="
+    value: 0
+  - metric: vcrm.all_verified
+    operator: "=="
+    value: true
+    description: Complete VCRM passes all linked CDR/PDR/FDR/GOV checks
+
+output:
+  dir: ./stratacog_output/reactor_blanket_design_pdr_fdr
+  generate_illustrations: true
+  generate_report: true
+  write_provenance: true

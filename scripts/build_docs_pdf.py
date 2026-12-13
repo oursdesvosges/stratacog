@@ -34,6 +34,10 @@ def _sanitize_math_segment(seg: str) -> str:
         .replace("≥", r"\ge ")
         .replace("≤", r"\le ")
         .replace("×", r"\times ")
+        .replace("σ", r"\sigma ")
+        .replace("γ", r"\gamma ")
+        .replace("µ", r"\mu ")
+        .replace("μ", r"\mu ")
     )
 
 
@@ -45,6 +49,10 @@ def _sanitize_code_segment(seg: str) -> str:
         .replace("≤", "<=")
         .replace("—", "--")
         .replace("–", "-")
+        .replace("σ", "sigma")
+        .replace("γ", "gamma")
+        .replace("µ", "u")
+        .replace("μ", "u")
     )
 
 
@@ -55,6 +63,10 @@ def _sanitize_prose_segment(seg: str) -> str:
         .replace("≥", r"$\ge$")
         .replace("≤", r"$\le$")
         .replace("×", r"$\times$")
+        .replace("σ", r"$\sigma$")
+        .replace("γ", r"$\gamma$")
+        .replace("µ", r"$\mu$")
+        .replace("μ", r"$\mu$")
         .replace("—", "---")
         .replace("–", "--")
     )
@@ -152,6 +164,7 @@ def build_pdf(
 def main() -> int:
     targets = [
         (DOCS_DIR / "DEEP_UNDERSTANDING.md", DOCS_DIR / "DEEP_UNDERSTANDING.pdf", True, True),
+        (DOCS_DIR / "INTERNAL_REVIEW_VCYCLE_ASSURANCE.md", DOCS_DIR / "INTERNAL_REVIEW_VCYCLE_ASSURANCE.pdf", False, True),
         (DOCS_DIR / "PUBLISHING_TO_GITHUB.md", DOCS_DIR / "PUBLISHING_TO_GITHUB.pdf", False, False),
     ]
     for src_md, out_pdf, append_bm, use_toc in targets:

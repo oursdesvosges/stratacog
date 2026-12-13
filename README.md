@@ -104,7 +104,8 @@ print("Cliff violations:", result.stage2.cliff_violations)
 | [`three_bar_truss_2001.yaml`](configs/three_bar_truss_2001.yaml) | Structural Engineering | YAML | Minimizes truss weight under 3 nonlinear stress inequalities ($263.9355$) |
 | [`microgrid_resilience.yaml`](configs/microgrid_resilience.yaml) | Energy & Microgrids | YAML | Dispatch/SOC optimization + thermal cliffs + cyber-override block |
 | [`clinical_sepsis_triage.yaml`](configs/clinical_sepsis_triage.yaml) | Clinical Decision Support | YAML | Fluid/norepinephrine dosing + 20%-lesioned LIFO protocol stack + Van der Pol emergence |
-| [`reactor_blanket_design.yaml`](configs/reactor_blanket_design.yaml) | Nuclear Fusion Sizing | YAML | Blanket/shield radial sizing maximizing TBR proxy under TF heating cliff |
+| [`reactor_blanket_design.yaml`](configs/reactor_blanket_design.yaml) | Nuclear Fusion Sizing | YAML | Blanket/shield radial sizing maximizing TBR proxy under `2σ` TF heating & VV DPA cliffs |
+| [`reactor_blanket_design_pdr_fdr.yaml`](configs/reactor_blanket_design_pdr_fdr.yaml) | Fusion CDR/PDR/FDR VCRM | YAML | Full CDR → PDR → FDR gate suite with TPM quantitative margins, `SIC-1`/`SIL-3`, VCRM & `SUSPECT` ledger |
 | [`supply_chain_routing.toml`](configs/supply_chain_routing.toml) | Operations Research | TOML | 3D warehouse stock, expediting ratio & safety buffer optimization |
 
 ---
@@ -113,7 +114,7 @@ print("Cliff violations:", result.stage2.cliff_violations)
 
 - **AST-Whitelisted Compiled Math (`safe_expr.py`):** All user-supplied objective and inequality expressions are parsed via `ast.parse(..., mode="eval")`, compiled to closures (`evaluate_vector`) and NumPy array kernels (`evaluate_batch_matrix(..., strict=True|False)`), prohibiting `eval()`, `exec()`, imports, attribute access, and unbounded exponents.
 - **Black-Box MDO, Uncertainty & Pareto (`stage2_escape.py`):** Supports `CallableObjective` and `CallableCliff` for external solvers, probabilistic margin constraints (`k_sigma` with `std_rel` / `std_expr` / `std_fn`), and non-dominated `extract_pareto_front()` selection.
-- **Hash-Chained Cryptographic Provenance (`report.py`):** Every solve shares a single UTC timestamp across `provenance.jsonl`, `results.json`, and `report.md`, appends tamper-evident `prev_entry_sha256` → `entry_sha256` entries flushed with `os.fsync()`, and provides `verify_provenance_ledger()` to detect chain corruption or truncation.
+- **Cryptographic Provenance & Version-Checked (*Suspect*) Closures (`report.py`):** Every solve shares a single UTC timestamp across `provenance.jsonl`, `results.json`, and `report.md`, appends tamper-evident `prev_entry_sha256` → `entry_sha256` entries flushed with `os.fsync()`, validates chains with `verify_provenance_ledger()`, and diffs `requirements_digests` (`audit_suspect_closures()`) to flag modified requirements or linked cliffs as `SUSPECT` across CDR → PDR → FDR baselines.
 - **Automated GitHub Actions:**
   - [`.github/workflows/ci.yml`](.github/workflows/ci.yml): Matrix tests (Python 3.11 & 3.12), config validation, and CLI smoke tests.
   - [`.github/workflows/benchmarks.yml`](.github/workflows/benchmarks.yml): Runs all 6 configs on `main` pushes / manual dispatch, posts a summary table, and uploads generated figures/reports as artifacts.
@@ -121,7 +122,7 @@ print("Cliff violations:", result.stage2.cliff_violations)
 
 ---
 
-### v0.2.x Measured Performance & Verification (`61` Tests in `v0.2.1`)
+### v0.2.x – v0.3.0 Measured Performance & Verification (`66` Tests across `7` Bundled Configs)
 
 | Benchmark / Verification Metric | v0.1.0 Baseline | v0.2.0 Verified | Improvement |
 | :--- | :---: | :---: | :---: |
@@ -135,6 +136,7 @@ print("Cliff violations:", result.stage2.cliff_violations)
 
 ## Documentation
 
+- [**Internal Review & Nuclear V-Cycle Assurance**](docs/INTERNAL_REVIEW_VCYCLE_ASSURANCE.md) ([**PDF**](docs/INTERNAL_REVIEW_VCYCLE_ASSURANCE.pdf)) — Why StrataCog functions as a cryptographically verifiable internal gatekeeper (`CDR -> PDR -> FDR -> Frozen ORR`) for `ASNR / BASE / TÜV` licensing, backed by verified Renaissance Fusion & Proxima Fusion benchmarks.
 - [**Deep Understanding & Problem Formulation Cookbook**](docs/DEEP_UNDERSTANDING.md) ([**PDF**](docs/DEEP_UNDERSTANDING.pdf)) — Complete mathematical derivations, Paul Jorion's theoretical lineage, closed-loop feedback diagrams, and guide to modeling new domains.
 - [**Publishing to GitHub Guide**](docs/PUBLISHING_TO_GITHUB.md) ([**PDF**](docs/PUBLISHING_TO_GITHUB.pdf)) — Step-by-step release instructions.
 - Regenerate PDFs anytime from Markdown via `python3 scripts/build_docs_pdf.py` (requires `pandoc` + `pdflatex`).
@@ -161,7 +163,7 @@ If you use **StrataCog** in your research, please cite [`CITATION.cff`](CITATION
   title   = {StrataCog: Stratified 4-Stage Cognitive Optimization, Reflexive Governance, and Dynamical Emergence},
   author  = {{StrataCog Contributors}},
   year    = {2026},
-  version = {0.2.1},
+  version = {0.3.0},
   license = {MIT},
   url     = {https://github.com/oursdesvosges/stratacog}
 }

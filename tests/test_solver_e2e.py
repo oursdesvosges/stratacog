@@ -21,6 +21,7 @@ CONFIGS_DIR = PACKAGE_ROOT / "configs"
         "microgrid_resilience.yaml",
         "clinical_sepsis_triage.yaml",
         "reactor_blanket_design.yaml",
+        "reactor_blanket_design_pdr_fdr.yaml",
         "supply_chain_routing.toml",
         "muller_brown_1979.yaml",
         "three_bar_truss_2001.yaml",
