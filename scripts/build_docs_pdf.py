@@ -164,6 +164,7 @@ def build_pdf(
 def main() -> int:
     targets = [
         (DOCS_DIR / "DEEP_UNDERSTANDING.md", DOCS_DIR / "DEEP_UNDERSTANDING.pdf", True, True),
+        (DOCS_DIR / "MECHANISMS_AND_BENCHMARKS.md", DOCS_DIR / "MECHANISMS_AND_BENCHMARKS.pdf", False, True),
         (DOCS_DIR / "INTERNAL_REVIEW_VCYCLE_ASSURANCE.md", DOCS_DIR / "INTERNAL_REVIEW_VCYCLE_ASSURANCE.pdf", False, True),
         (DOCS_DIR / "PUBLISHING_TO_GITHUB.md", DOCS_DIR / "PUBLISHING_TO_GITHUB.pdf", False, False),
     ]

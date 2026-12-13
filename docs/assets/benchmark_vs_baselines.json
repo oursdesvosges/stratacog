@@ -1,0 +1,172 @@
+{
+  "benchmark_a_muller_brown_1979": [
+    {
+      "method": "StrataCog (4-Stage Escape)",
+      "runs": 5,
+      "global_hits": 5,
+      "best_val": -146.6995,
+      "median_val": -146.6995,
+      "median_evals": 583,
+      "median_ms": 428.99,
+      "hit_rate_pct": 100.0
+    },
+    {
+      "method": "SciPy L-BFGS-B",
+      "runs": 1,
+      "global_hits": 0,
+      "best_val": -108.1667,
+      "median_val": -108.1667,
+      "median_evals": 18,
+      "median_ms": 1.72,
+      "hit_rate_pct": 0.0
+    },
+    {
+      "method": "SciPy SLSQP",
+      "runs": 1,
+      "global_hits": 0,
+      "best_val": -108.1667,
+      "median_val": -108.1667,
+      "median_evals": 18,
+      "median_ms": 0.76,
+      "hit_rate_pct": 0.0
+    },
+    {
+      "method": "SciPy Nelder-Mead",
+      "runs": 1,
+      "global_hits": 0,
+      "best_val": -108.1667,
+      "median_val": -108.1667,
+      "median_evals": 32,
+      "median_ms": 0.42,
+      "hit_rate_pct": 0.0
+    },
+    {
+      "method": "SciPy Basin-Hopping",
+      "runs": 5,
+      "global_hits": 4,
+      "best_val": -146.6995,
+      "median_val": -146.6995,
+      "median_evals": 1509,
+      "median_ms": 88.4,
+      "hit_rate_pct": 80.0
+    },
+    {
+      "method": "SciPy Dual Annealing",
+      "runs": 5,
+      "global_hits": 5,
+      "best_val": -146.6995,
+      "median_val": -146.6995,
+      "median_evals": 526,
+      "median_ms": 17.69,
+      "hit_rate_pct": 100.0
+    },
+    {
+      "method": "SciPy Diff. Evolution",
+      "runs": 5,
+      "global_hits": 4,
+      "best_val": -146.6995,
+      "median_val": -146.6995,
+      "median_evals": 261,
+      "median_ms": 9.11,
+      "hit_rate_pct": 80.0
+    }
+  ],
+  "benchmark_b_three_bar_truss_2001": [
+    {
+      "method": "StrataCog (Ray-Backoff)",
+      "final_f": 263.928,
+      "err_vs_exact_pct": 0.0122,
+      "final_max_g": 0.0,
+      "accepted_trajectory_violations": 0,
+      "infeasible_line_probes": 626,
+      "evals": 537,
+      "wall_ms": 383.24
+    },
+    {
+      "method": "SciPy SLSQP",
+      "final_f": 263.8958,
+      "err_vs_exact_pct": 0.0,
+      "final_max_g": 0.0,
+      "accepted_trajectory_violations": 23,
+      "infeasible_line_probes": 23,
+      "evals": 29,
+      "wall_ms": 2.21
+    },
+    {
+      "method": "SciPy trust-constr",
+      "final_f": 263.8958,
+      "err_vs_exact_pct": 0.0,
+      "final_max_g": 0.0,
+      "accepted_trajectory_violations": 9,
+      "infeasible_line_probes": 9,
+      "evals": 66,
+      "wall_ms": 33.61
+    },
+    {
+      "method": "SciPy COBYLA",
+      "final_f": 263.8958,
+      "err_vs_exact_pct": -0.0,
+      "final_max_g": 0.0,
+      "accepted_trajectory_violations": 38,
+      "infeasible_line_probes": 38,
+      "evals": 56,
+      "wall_ms": 62.89
+    },
+    {
+      "method": "SciPy Diff. Evolution",
+      "final_f": 263.8958,
+      "err_vs_exact_pct": 0.0,
+      "final_max_g": 0.0,
+      "accepted_trajectory_violations": 6,
+      "infeasible_line_probes": 6,
+      "evals": 402,
+      "wall_ms": 67.12
+    }
+  ],
+  "benchmark_c_fusion_blanket_3sigma": [
+    {
+      "method": "StrataCog (k=3.0s + VCRM/WORM)",
+      "be_cm": 52.18,
+      "shield_cm": 36.27,
+      "compact_score": 0.9744,
+      "q_tf_3sigma": 47.36,
+      "dpa_3sigma": 1.977,
+      "passes_3sigma_cliffs": true,
+      "vcrm_worm_audited": true,
+      "wall_ms": 719.51
+    },
+    {
+      "method": "SciPy SLSQP (Nominal Mean)",
+      "be_cm": 60.01,
+      "shield_cm": 28.51,
+      "compact_score": 1.0775,
+      "q_tf_3sigma": 61.42,
+      "dpa_3sigma": 2.525,
+      "passes_3sigma_cliffs": false,
+      "vcrm_worm_audited": false,
+      "wall_ms": 3.63
+    },
+    {
+      "method": "SciPy SLSQP (Manual 3-sigma)",
+      "be_cm": 60.0,
+      "shield_cm": 34.81,
+      "compact_score": 1.0297,
+      "q_tf_3sigma": 50.0,
+      "dpa_3sigma": 1.967,
+      "passes_3sigma_cliffs": false,
+      "vcrm_worm_audited": false,
+      "wall_ms": 2.7
+    },
+    {
+      "method": "SciPy Diff. Evol. (3-sigma)",
+      "be_cm": 60.0,
+      "shield_cm": 34.82,
+      "compact_score": 1.0296,
+      "q_tf_3sigma": 50.0,
+      "dpa_3sigma": 1.967,
+      "passes_3sigma_cliffs": true,
+      "vcrm_worm_audited": false,
+      "wall_ms": 16.67
+    }
+  ]
+}
